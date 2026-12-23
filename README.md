@@ -48,6 +48,9 @@ scarfile explain auth/session.py::refresh_session
 # Pin a human-authored invariant to a file or AST symbol (.scarfile/rules.json)
 scarfile pin auth/session.py::refresh_session "Hold _session_lock across token lookup and rotation"
 
+# List every pinned rule in .scarfile/rules.json
+scarfile rules
+
 # Check staged changes against mined scars and pinned rules (non-zero exit on warnings)
 scarfile check --staged --strict
 ```
