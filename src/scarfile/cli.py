@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as package_version
 from pathlib import Path
 from typing import Annotated
 
@@ -29,6 +31,32 @@ app = typer.Typer(
     help="Mine git history for fragile bugfixes, reverts, and workarounds.",
     no_args_is_help=True,
 )
+
+
+def _version_callback(value: bool) -> bool:
+    if value:
+        try:
+            current_version = package_version("scarfile")
+        except PackageNotFoundError:
+            current_version = "unknown"
+        console.print(f"scarfile {current_version}")
+        raise typer.Exit()
+    return value
+
+
+@app.callback()
+def _root(
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            callback=_version_callback,
+            is_eager=True,
+            help="Show the installed scarfile version and exit.",
+        ),
+    ] = False,
+) -> None:
+    """Show top-level CLI options."""
 
 console = Console()
 err_console = Console(stderr=True)
