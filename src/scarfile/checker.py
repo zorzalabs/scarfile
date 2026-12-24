@@ -58,6 +58,7 @@ class CheckResult:
     staged: bool
     targets: tuple[FileCheckTarget, ...]
     warnings: tuple[CheckWarning, ...]
+    db_path: Path
     db_exists: bool
     rules_exists: bool
 
@@ -115,6 +116,7 @@ def check_repository(
             staged=staged,
             targets=(),
             warnings=(),
+            db_path=resolved_db,
             db_exists=db_exists,
             rules_exists=rules_exists,
         )
@@ -225,6 +227,7 @@ def check_repository(
         staged=staged,
         targets=tuple(targets),
         warnings=tuple(warnings),
+        db_path=resolved_db,
         db_exists=db_exists,
         rules_exists=rules_exists,
     )

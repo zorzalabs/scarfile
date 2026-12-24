@@ -375,15 +375,29 @@ def check(
         err_console.print(f"[bold red]Error:[/bold red] {exc}")
         raise typer.Exit(code=1) from exc
 
+    if not result.db_exists:
+        err_console.print(
+            Text.assemble(
+                ("No index found:", "bold yellow"),
+                f" {result.db_path}\n",
+                "Only pinned rules were checked. Run ",
+                ("scarfile scan", "bold"),
+                " to check against git history too.",
+            )
+        )
+
     scope_label = "staged diff" if staged else "working-tree diff"
     if not result.targets:
         console.print(f"[green]No modified files in {scope_label}.[/green]")
         return
 
     if not result.has_warnings:
-        console.print(
-            f"[green]No scar warnings found[/green] across {len(result.targets)} modified file(s)."
+        outcome = (
+            "[green]No scar warnings found[/green]"
+            if result.db_exists
+            else "No pinned rules matched"
         )
+        console.print(f"{outcome} across {len(result.targets)} modified file(s).")
         return
 
     pinned_count = sum(1 for w in result.warnings if w.kind == "pinned_rule")
