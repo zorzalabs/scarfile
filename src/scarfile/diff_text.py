@@ -19,8 +19,11 @@ class FileDiff:
 
 
 def split_lines(text: str) -> list[str]:
-    """Split text into lines."""
-    return text.splitlines()
+    """Split text the way git counts lines: at `\\n` only.
+
+    `str.splitlines` also splits at form feeds, `\\u2028` and others, which shifts line numbers.
+    """
+    return text.split("\n")
 
 
 def header_path(line: str) -> str | None:

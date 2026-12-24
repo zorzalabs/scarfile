@@ -82,6 +82,22 @@ def test_mcp_reads_diffs_with_unusual_file_names(tmp_path: Path, name: str) -> N
     ]
 
 
+@pytest.mark.parametrize("char", ["\f", "\v", "\x1c", "\x85", "\u2028"])
+def test_only_newlines_count_as_line_breaks(tmp_path: Path, char: str) -> None:
+    """Git counts `\\n` only. Python's `splitlines` also splits at form feeds and others."""
+    source = f'NOTE = """{char}\n{char}{char}{char}"""\n\n' + SOURCE
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "config", "core.autocrlf", "false")
+    _commit(repo, "app.py", source, "feat: add app")
+    changed = source.replace("return 1", f'return "{char}+ 1"').replace("return 2", "return 3")
+    _write(repo, "app.py", changed)
+
+    assert _checked_symbols(repo) == {"app.py": ("app.py::first", "app.py::second")}
+
+    git(repo, "commit", "-am", "fix: wrong numbers")
+    assert sorted(_scanned_symbols(repo, "app.py")) == ["app.py::first", "app.py::second"]
+
+
 def test_a_top_level_folder_named_like_a_prefix_is_kept() -> None:
     diff = "diff --git a/b/app.py b/b/app.py\n--- a/b/app.py\n+++ b/b/app.py\n@@ -1 +1 @@\n-x\n+y\n"
 

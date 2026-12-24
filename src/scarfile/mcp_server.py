@@ -21,7 +21,7 @@ from scarfile.ast_anchor import (
     parse_diff_hunks,
     parse_multi_file_diff,
 )
-from scarfile.diff_text import header_path
+from scarfile.diff_text import header_path, split_lines
 from scarfile.git_miner import GitMinerError, resolve_repo_root
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
@@ -217,7 +217,7 @@ def _read_disk_source(repo_root: Path, file_path: str) -> str | None:
 def _extract_single_file_diff_path(diff_text: str) -> tuple[str | None, bool]:
     """Fallback header extraction for unified diffs without a `diff --git` preamble."""
     old_path: str | None = None
-    for line in diff_text.splitlines():
+    for line in split_lines(diff_text):
         if line.startswith("--- "):
             old_path = header_path(line)
         elif line.startswith("+++ "):

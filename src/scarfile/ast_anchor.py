@@ -6,7 +6,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from scarfile.diff_text import split_files
+from scarfile.diff_text import split_files, split_lines
 from scarfile.languages import language_for_file, parser_for
 from scarfile.symbols import SymbolInfo
 
@@ -83,7 +83,7 @@ def parse_diff_hunks(diff_text: str) -> list[DiffHunkRange]:
         return []
 
     changed_lines: list[int] = []
-    lines = diff_text.splitlines()
+    lines = split_lines(diff_text)
     idx = 0
     total = len(lines)
 
@@ -209,7 +209,7 @@ def map_line_ranges_to_symbols(
     if not symbols or not ranges:
         return []
 
-    source_lines = source.splitlines() if source is not None else None
+    source_lines = split_lines(source) if source is not None else None
     matched: list[SymbolInfo] = []
     seen_ids: set[str] = set()
 
