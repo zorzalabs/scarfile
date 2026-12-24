@@ -117,6 +117,7 @@ def test_only_newlines_count_as_line_breaks(tmp_path: Path, char: str) -> None:
         ("diff.noprefix", "true"),
         ("diff.mnemonicPrefix", "true"),
         ("diff.dstPrefix", "after/"),
+        ("diff.external", "echo"),
         ("diff.interHunkContext", "20"),
         ("core.quotePath", "true"),
         ("color.ui", "always"),
@@ -136,6 +137,16 @@ def test_git_settings_do_not_change_the_result(tmp_path: Path, setting: tuple[st
 
     _write(repo, "a/café.py", EDITED)
     assert _checked_symbols(repo) == {"a/café.py": ("a/café.py::first",)}
+
+
+def test_a_textconv_filter_does_not_change_the_result(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "config", "diff.upper.textconv", "wc -l <")
+    _commit(repo, ".gitattributes", "*.py diff=upper\n", "chore: add attributes")
+    _commit(repo, "app.py", SOURCE, "feat: add app")
+    _commit(repo, "app.py", FIXED, "fix: wrong number")
+
+    assert _scanned_symbols(repo, "app.py") == ["app.py::second"]
 
 
 def test_a_top_level_folder_named_like_a_prefix_is_kept() -> None:

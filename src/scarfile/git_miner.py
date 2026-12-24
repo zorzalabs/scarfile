@@ -185,6 +185,8 @@ class GitMinerError(RuntimeError):
 # Diffs have to look the same whatever the user's git settings are.
 _DIFF_OPTIONS = (
     "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
     "--src-prefix=a/",
     "--dst-prefix=b/",
     "--unified=0",
