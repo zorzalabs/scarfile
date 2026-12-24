@@ -91,6 +91,16 @@ repos:
       - id: scarfile-check
 ```
 
+Run `scarfile scan` once in every clone first. The index isn't in git, and without it the hook fails instead of letting every commit through.
+
+`scarfile check --strict` exits with:
+
+| Code | Meaning |
+|---|---|
+| 0 | No warnings |
+| 1 | The change touches a scar or a pinned rule, or `check` couldn't run |
+| 3 | There is no index and no pinned rule matched, so run `scarfile scan` |
+
 ## MCP Setup
 
 `scarfile mcp` runs a read-only stdio MCP server exposing three tools:
