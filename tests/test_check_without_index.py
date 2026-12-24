@@ -33,6 +33,39 @@ def test_check_says_there_is_no_index(repo: Path) -> None:
     assert "No scar warnings found" not in result.output
 
 
+def test_strict_check_fails_without_an_index(repo: Path) -> None:
+    result = _check(repo, "--strict")
+
+    assert result.exit_code == 3, result.output
+    assert "scarfile scan" in result.stderr
+
+
+def test_strict_check_fails_without_an_index_when_nothing_is_staged(repo: Path) -> None:
+    git(repo, "reset", "-q", "--hard")
+
+    result = _check(repo, "--strict")
+
+    assert result.exit_code == 3, result.output
+
+
+def test_a_custom_index_path_that_does_not_exist_counts_as_no_index(repo: Path) -> None:
+    CliRunner().invoke(app, ["scan", str(repo)])
+
+    result = _check(repo, "--strict", "--db", str(repo / "typo.db"))
+
+    assert result.exit_code == 3, result.output
+    assert not (repo / "typo.db").exists()
+
+
+def test_strict_check_passes_once_the_repository_is_scanned(repo: Path) -> None:
+    CliRunner().invoke(app, ["scan", str(repo)])
+
+    result = _check(repo, "--strict")
+
+    assert result.exit_code == 0, result.output
+    assert "No scar warnings found" in result.output
+
+
 def test_pinned_rules_still_apply_without_an_index(repo: Path) -> None:
     CliRunner().invoke(app, ["pin", "app.py", "Keep x small", "--repo", str(repo)])
 

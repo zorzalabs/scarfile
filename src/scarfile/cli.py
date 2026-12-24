@@ -62,6 +62,9 @@ def _root(
 console = Console()
 err_console = Console(stderr=True)
 
+EXIT_WARNINGS_FOUND = 1
+EXIT_NO_INDEX = 3  # 2 is what Typer uses for wrong arguments.
+
 SIGNAL_STYLES: dict[str, str] = {
     "pinned": "bold white on red",
     "revert": "bold red",
@@ -389,6 +392,8 @@ def check(
     scope_label = "staged diff" if staged else "working-tree diff"
     if not result.targets:
         console.print(f"[green]No modified files in {scope_label}.[/green]")
+        if strict and not result.db_exists:
+            raise typer.Exit(code=EXIT_NO_INDEX)
         return
 
     if not result.has_warnings:
@@ -398,6 +403,8 @@ def check(
             else "No pinned rules matched"
         )
         console.print(f"{outcome} across {len(result.targets)} modified file(s).")
+        if strict and not result.db_exists:
+            raise typer.Exit(code=EXIT_NO_INDEX)
         return
 
     pinned_count = sum(1 for w in result.warnings if w.kind == "pinned_rule")
@@ -445,7 +452,7 @@ def check(
     console.print(table)
 
     if strict:
-        raise typer.Exit(code=1)
+        raise typer.Exit(code=EXIT_WARNINGS_FOUND)
 
 
 @app.command()
