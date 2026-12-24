@@ -77,7 +77,7 @@ Someone once dropped a lock from `refresh_session`, and the commit had to be rev
 └────────────────┴───────┴──────────────────────────────────┴──────────────┴───────────────────────────────────┘
 ```
 
-`pinned` rows are rules you wrote with `scarfile pin`. The others come from git history, and `Ref` is the commit to look at. To try it yourself, run [`scripts/make_demo_repo.sh`](https://github.com/zorzalabs/scarfile/blob/main/scripts/make_demo_repo.sh), which builds this example repository in `/tmp/scarfile-demo`.
+`pinned` rows are rules you wrote with `scarfile pin`. The others come from git history, and `Ref` is the commit to look at. To try it yourself, run [`scripts/make_demo_repo.sh`](https://github.com/zorzalabs/scarfile/blob/main/scripts/make_demo_repo.sh), which builds this example repository in `/tmp/scarfile-demo`, or in the directory you pass to it.
 
 ## Pre-commit
 
