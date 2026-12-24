@@ -432,6 +432,7 @@ def get_commit_file_diffs(repo_root: Path, commit_hash: str) -> dict[str, str]:
         [
             "show",
             *_DIFF_OPTIONS,
+            "--root",
             "--format=",
             "--diff-merges=first-parent",
             commit_hash,
@@ -547,6 +548,7 @@ def mine_repository(
         "log",
         "--no-color",
         "--encoding=UTF-8",
+        "--root",
         "-M",
         "--diff-merges=first-parent",
         "--name-status",

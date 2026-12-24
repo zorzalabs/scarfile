@@ -177,3 +177,11 @@ def test_mcp_reads_diffs_made_with_other_prefixes(tmp_path: Path, setting: str, 
     assert [(f["file_path"], f["touched_symbols"]) for f in answer["modified_files"]] == [
         (name, [f"{name}::first"])
     ]
+
+
+def test_the_first_commit_is_anchored_even_if_git_hides_its_diff(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "config", "log.showRoot", "false")
+    _commit(repo, "app.py", SOURCE, "fix: import app from the old repository")
+
+    assert sorted(_scanned_symbols(repo, "app.py")) == ["app.py::first", "app.py::second"]
