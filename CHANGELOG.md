@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+**Changed:** `scarfile check --strict` now fails with exit code 3 when the repository was never scanned. Before, it passed without checking anything. If you use the pre-commit hook or `--strict` in CI, run `scarfile scan` first.
+
 - Go support: scars and pinned rules now attach to functions, methods, types, interface methods, function variables and named closures.
 - Scanning again replaces a commit's old scars. Before, upgrading could leave the same fix listed twice.
 - `scarfile rules` lists all pinned rules. Thanks to @shahlal07.
