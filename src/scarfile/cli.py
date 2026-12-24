@@ -423,17 +423,19 @@ def check(
     pinned_count = sum(1 for w in result.warnings if w.kind == "pinned_rule")
     inv_count = len(result.warnings) - pinned_count
 
-    header_lines = [
-        f"[bold]Repository:[/bold] {result.repo_root}",
-        f"[bold]Scope:[/bold]      {scope_label} ({len(result.targets)} modified file(s))",
-        (
-            f"[bold]Warnings:[/bold]   {len(result.warnings)} total "
-            f"({pinned_count} pinned rule(s), {inv_count} mined invariant(s))"
-        ),
-    ]
+    facts = _facts(
+        {
+            "Repository": result.repo_root,
+            "Scope": f"{scope_label} ({len(result.targets)} modified file(s))",
+            "Warnings": (
+                f"{len(result.warnings)} total "
+                f"({pinned_count} pinned rule(s), {inv_count} mined invariant(s))"
+            ),
+        }
+    )
     console.print(
         Panel(
-            "\n".join(header_lines),
+            facts,
             title="scarfile check",
             border_style="red" if strict else "yellow",
         )
@@ -457,9 +459,9 @@ def check(
         table.add_row(
             _format_signal(warning.signal_type),
             f"{warning.confidence:.0%}",
-            target_label,
-            ref or "-",
-            warning.message,
+            Text(target_label),
+            Text(ref or "-"),
+            Text(warning.message),
         )
 
     console.print(table)

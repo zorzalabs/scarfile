@@ -75,6 +75,18 @@ def test_explain_shows_the_file_name_as_written(repo: Path, text: str) -> None:
     assert f"Pinned Rules for {name}" in _run(repo, "explain", name).output
 
 
+def test_check_shows_commit_titles_and_rules_as_written(repo: Path, text: str) -> None:
+    commit_file(repo, "app.py", "x = 2\n", f"fix: crash in {text} parser")
+    _scan(repo)
+    _run(repo, "pin", "app.py", f"Return {text} here")
+    (repo / "app.py").write_text("x = 3\n", encoding="utf-8")
+
+    output = _run(repo, "check").output
+
+    assert f"fix: crash in {text} parser" in output
+    assert f"Return {text} here" in output
+
+
 @pytest.mark.parametrize("command", [["rules"], ["check"], ["pin", "a.py", "x"], ["explain", "a.py"]])
 def test_errors_show_paths_as_written(tmp_path: Path, command: list[str]) -> None:
     missing = tmp_path / "missing[bold]"
