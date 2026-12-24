@@ -9,6 +9,7 @@ from git_helpers import commit_file, git, init_repo
 from typer.testing import CliRunner, Result
 
 from scarfile.cli import app
+from scarfile.mcp_server import check_symbol_invariants
 
 
 @pytest.fixture
@@ -48,6 +49,16 @@ def test_absolute_paths_work_from_anywhere(
     output = _run("explain", str(repo / "src" / "app.py"), "--repo", str(repo)).output
 
     assert "src/app.py::f" in output
+
+
+def test_mcp_accepts_absolute_paths(repo: Path) -> None:
+    _run("scan", str(repo))
+    absolute = str(repo / "src" / "app.py")
+
+    for file_path in (absolute, f"{absolute}::f"):
+        answer = check_symbol_invariants(file_path, repo_path=str(repo))
+        assert answer["file_path"] == "src/app.py"
+        assert answer["total_count"] == 1
 
 
 def test_a_linked_worktree_has_its_own_index(repo: Path, tmp_path: Path) -> None:
