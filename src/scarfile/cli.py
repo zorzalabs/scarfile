@@ -235,16 +235,18 @@ def scan(
         stats = store.get_stats(top_files_limit=5)
 
     anchored_count = sum(1 for inv in result.invariants if inv.symbol_id)
-    summary_lines = [
-        f"[bold]Repository:[/bold] {result.repo_root}",
-        f"[bold]Database:[/bold]   {db_path}",
-        f"[bold]Commits:[/bold]    {len(result.commits)} scanned ({stats.commit_count} stored)",
-        (
-            f"[bold]Invariants:[/bold] {len(result.invariants)} extracted "
-            f"({anchored_count} AST-anchored; {stats.invariant_count} stored across {stats.file_count} files)"
-        ),
-    ]
-    console.print(Panel("\n".join(summary_lines), title="scarfile scan", border_style="green"))
+    facts = _facts(
+        {
+            "Repository": result.repo_root,
+            "Database": db_path,
+            "Commits": f"{len(result.commits)} scanned ({stats.commit_count} stored)",
+            "Invariants": (
+                f"{len(result.invariants)} extracted ({anchored_count} AST-anchored; "
+                f"{stats.invariant_count} stored across {stats.file_count} files)"
+            ),
+        }
+    )
+    console.print(Panel(facts, title="scarfile scan", border_style="green"))
 
     if not result.commits:
         console.print("[dim]Repository has no commits yet.[/dim]")
@@ -263,7 +265,7 @@ def scan(
         files_table.add_column("File")
         files_table.add_column("Invariants", justify="right")
         for file_path, count in stats.top_files:
-            files_table.add_row(file_path, str(count))
+            files_table.add_row(Text(file_path), str(count))
         console.print(files_table)
 
 

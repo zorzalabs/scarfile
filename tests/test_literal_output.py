@@ -87,6 +87,17 @@ def test_check_shows_commit_titles_and_rules_as_written(repo: Path, text: str) -
     assert f"Return {text} here" in output
 
 
+def test_scan_shows_paths_as_written(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path / "repo[red]")
+    commit_file(repo, "pages/[slug].tsx", "export const a = 1;\n", "feat: add page")
+    commit_file(repo, "pages/[slug].tsx", "export const a = 2;\n", "fix: crash on empty slug")
+
+    output = _scan(repo).output.replace("\n", "")
+
+    assert "repo[red]" in output
+    assert "pages/[slug].tsx" in output
+
+
 @pytest.mark.parametrize("command", [["rules"], ["check"], ["pin", "a.py", "x"], ["explain", "a.py"]])
 def test_errors_show_paths_as_written(tmp_path: Path, command: list[str]) -> None:
     missing = tmp_path / "missing[bold]"
