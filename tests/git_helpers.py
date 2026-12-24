@@ -24,7 +24,8 @@ def git(repo: Path, *args: str, env_extra: dict[str, str] | None = None) -> str:
     proc = subprocess.run(
         ["git", "-C", str(repo), *args],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         env=env,
         check=True,
     )
