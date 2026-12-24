@@ -83,6 +83,15 @@ def _print_error(message: object) -> None:
     err_console.print(Text.assemble(("Error:", "bold red"), f" {message}"))
 
 
+def _facts(rows: dict[str, object]) -> Text:
+    """Format labelled values for a panel, with the values aligned and printed as they are."""
+    width = max(len(label) for label in rows) + 2
+    lines = [
+        Text.assemble((f"{label}:".ljust(width), "bold"), str(value)) for label, value in rows.items()
+    ]
+    return Text("\n").join(lines)
+
+
 def _resolve_target_file(file_arg: str, repo_root: Path | None) -> str:
     candidate = Path(file_arg)
     if repo_root is not None:
@@ -307,14 +316,15 @@ def pin(
         rule=cleaned_rule,
     )
 
-    display_target = saved.symbol_id or saved.file_path
-    lines = [
-        f"[bold]ID:[/bold]     {saved.id}",
-        f"[bold]Target:[/bold] {display_target}",
-        f"[bold]Rule:[/bold]   {saved.rule}",
-        f"[bold]File:[/bold]   {rules_path}",
-    ]
-    console.print(Panel("\n".join(lines), title="scarfile pin", border_style="cyan"))
+    facts = _facts(
+        {
+            "ID": saved.id,
+            "Target": saved.symbol_id or saved.file_path,
+            "Rule": saved.rule,
+            "File": rules_path,
+        }
+    )
+    console.print(Panel(facts, title="scarfile pin", border_style="cyan"))
 
 
 @app.command()
