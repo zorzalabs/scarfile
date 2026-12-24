@@ -570,7 +570,9 @@ def explain(
             ]
 
     if not details and not pinned_rules:
-        console.print(f"[green]No scars recorded for[/green] [bold]{display_target}[/bold].")
+        console.print(
+            Text.assemble(("No scars recorded for", "green"), " ", (display_target, "bold"), ".")
+        )
         return
 
     if pinned_rules:
@@ -584,7 +586,7 @@ def explain(
     if details:
         has_symbols = any(detail.invariant.symbol_id for detail in details)
         table = Table(
-            title=f"Scars for {display_target} ({len(details)})",
+            title=Text(f"Scars for {display_target} ({len(details)})"),
             show_header=True,
             header_style="bold",
             show_lines=True,
@@ -601,15 +603,15 @@ def explain(
             inv = detail.invariant
             short_hash = inv.commit_hash[:8]
             short_date = detail.authored_at[:10] if detail.authored_at else ""
-            row: list[str | Text] = [
+            row = [
                 _format_signal(inv.signal_type),
-                f"{inv.confidence:.0%}",
-                short_hash,
-                short_date,
+                Text(f"{inv.confidence:.0%}"),
+                Text(short_hash),
+                Text(short_date),
             ]
             if has_symbols:
-                row.append(inv.symbol_id or "-")
-            row.append(inv.summary)
+                row.append(Text(inv.symbol_id or "-"))
+            row.append(Text(inv.summary))
             table.add_row(*row)
 
         console.print(table)
