@@ -359,7 +359,7 @@ def check(
         bool,
         typer.Option(
             "--strict",
-            help="Exit with a non-zero status code when warnings are found.",
+            help="Exit with 1 when warnings are found, or with 3 when there is no index.",
         ),
     ] = False,
     db: Annotated[
