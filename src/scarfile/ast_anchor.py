@@ -6,13 +6,13 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from scarfile.diff_text import split_files
 from scarfile.languages import language_for_file, parser_for
 from scarfile.symbols import SymbolInfo
 
 _HUNK_HEADER_RE = re.compile(
     r"^@@\s+-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@"
 )
-_DIFF_GIT_HEADER_RE = re.compile(r'^diff --git (?:"?a/(.+?)"?|a/(\S+)) (?:"?b/(.+?)"?|b/(\S+))$')
 
 
 @dataclass(frozen=True)
@@ -67,6 +67,10 @@ def _merge_line_numbers(lines: Sequence[int]) -> list[DiffHunkRange]:
             end = ln
     merged.append(DiffHunkRange(start_line=start, end_line=end))
     return merged
+
+
+def _merge_ranges(ranges: Sequence[DiffHunkRange]) -> list[DiffHunkRange]:
+    return _merge_line_numbers([ln for r in ranges for ln in range(r.start_line, r.end_line + 1)])
 
 
 def parse_diff_hunks(diff_text: str) -> list[DiffHunkRange]:
@@ -156,78 +160,19 @@ def parse_diff_hunks(diff_text: str) -> list[DiffHunkRange]:
     return _merge_line_numbers(changed_lines)
 
 
-def _extract_path_from_diff_header(line: str, prefix: str) -> str | None:
-    """Extract a normalized path from a `+++ b/...` or `--- a/...` line."""
-    raw = line[len(prefix) :].strip()
-    if raw == "/dev/null":
-        return None
-    if raw.startswith('"') and raw.endswith('"'):
-        raw = raw[1:-1]
-    if raw.startswith(("b/", "a/")):
-        raw = raw[2:]
-    return _normalize_path(raw)
-
-
 def parse_multi_file_diff(diff_text: str) -> dict[str, list[DiffHunkRange]]:
     """Parse multi-file `git diff` output into `{file_path: [DiffHunkRange, ...]}`."""
     if not diff_text:
         return {}
 
     result: dict[str, list[DiffHunkRange]] = {}
-    sections: list[list[str]] = []
-    current: list[str] = []
+    for file_diff in split_files(diff_text):
+        path = _normalize_path(file_diff.path)
+        hunks = result.setdefault(path, [])
+        if not file_diff.is_deleted:
+            hunks.extend(parse_diff_hunks("\n".join(file_diff.lines)))
 
-    for line in diff_text.splitlines():
-        if line.startswith("diff --git "):
-            if current:
-                sections.append(current)
-            current = [line]
-        elif current:
-            current.append(line)
-    if current:
-        sections.append(current)
-
-    for section in sections:
-        file_path: str | None = None
-        fallback_path: str | None = None
-        is_deleted = False
-
-        header_match = _DIFF_GIT_HEADER_RE.match(section[0])
-        if header_match:
-            b_path = header_match.group(3) or header_match.group(4)
-            a_path = header_match.group(1) or header_match.group(2)
-            fallback_path = _normalize_path(b_path or a_path or "")
-
-        for line in section[1:]:
-            if line.startswith("rename to "):
-                file_path = _normalize_path(line[len("rename to ") :])
-            elif line.startswith("+++ "):
-                parsed = _extract_path_from_diff_header(line, "+++ ")
-                if parsed is None:
-                    is_deleted = True
-                else:
-                    file_path = parsed
-                break
-
-        target_path = file_path or fallback_path
-        if not target_path:
-            continue
-
-        if is_deleted:
-            result.setdefault(target_path, [])
-            continue
-
-        hunks = parse_diff_hunks("\n".join(section))
-        existing = result.get(target_path, [])
-        if existing:
-            combined_lines: list[int] = []
-            for r in (*existing, *hunks):
-                combined_lines.extend(range(r.start_line, r.end_line + 1))
-            result[target_path] = _merge_line_numbers(combined_lines)
-        else:
-            result[target_path] = hunks
-
-    return result
+    return {path: _merge_ranges(hunks) for path, hunks in result.items()}
 
 
 def _innermost_symbol_for_line(

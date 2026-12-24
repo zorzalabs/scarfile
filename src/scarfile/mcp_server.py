@@ -21,6 +21,7 @@ from scarfile.ast_anchor import (
     parse_diff_hunks,
     parse_multi_file_diff,
 )
+from scarfile.diff_text import header_path
 from scarfile.git_miner import GitMinerError, resolve_repo_root
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
@@ -216,27 +217,14 @@ def _read_disk_source(repo_root: Path, file_path: str) -> str | None:
 def _extract_single_file_diff_path(diff_text: str) -> tuple[str | None, bool]:
     """Fallback header extraction for unified diffs without a `diff --git` preamble."""
     old_path: str | None = None
-    new_path: str | None = None
-    is_deleted = False
-
     for line in diff_text.splitlines():
         if line.startswith("--- "):
-            raw = line[4:].split("\t", 1)[0].strip().strip('"')
-            if raw != "/dev/null":
-                if raw.startswith(("a/", "b/")):
-                    raw = raw[2:]
-                old_path = normalize_repo_path(raw)
+            old_path = header_path(line)
         elif line.startswith("+++ "):
-            raw = line[4:].split("\t", 1)[0].strip().strip('"')
-            if raw == "/dev/null":
-                is_deleted = True
-            else:
-                if raw.startswith(("b/", "a/")):
-                    raw = raw[2:]
-                new_path = normalize_repo_path(raw)
-            break
-
-    return (new_path or old_path), is_deleted
+            new_path = header_path(line)
+            path = new_path or old_path
+            return (normalize_repo_path(path) if path else None), new_path is None
+    return (normalize_repo_path(old_path) if old_path else None), False
 
 
 def _parse_unified_diff(diff_text: str) -> dict[str, list[DiffHunkRange]]:

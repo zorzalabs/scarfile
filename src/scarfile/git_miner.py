@@ -9,6 +9,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from scarfile.diff_text import split_files
+
 SymbolResolver = Callable[[str, str, str], Sequence[str]]
 
 RECORD_SEP = "\x1e"
@@ -96,10 +98,6 @@ _DOC_FILE_EXTENSIONS: frozenset[str] = frozenset(
 )
 _DOC_FILE_BASENAMES: frozenset[str] = frozenset(
     {"readme", "license", "licence", "changelog", "changes", "authors", "notice", "copying"}
-)
-
-_DIFF_GIT_HEADER_RE = re.compile(
-    r'^diff --git (?:"?a/(.+?)"?|a/(\S+)) (?:"?b/(.+?)"?|b/(\S+))$'
 )
 
 _HASH_ISSUE_RE = re.compile(r"(?:^|[\s(\[,:])(#\d+)\b")
@@ -384,58 +382,12 @@ def _normalize_git_path(path: str) -> str:
     return normalized.lstrip("/")
 
 
-def _extract_diff_header_path(line: str, prefix: str) -> str | None:
-    raw = line[len(prefix) :].strip()
-    if raw == "/dev/null":
-        return None
-    if raw.startswith('"') and raw.endswith('"'):
-        raw = raw[1:-1]
-    if raw.startswith(("b/", "a/")):
-        raw = raw[2:]
-    return _normalize_git_path(raw)
-
-
 def _split_diff_by_file(raw_diff: str) -> dict[str, str]:
     """Split unified `git show` / `git diff` output into per-file diff chunks."""
-    if not raw_diff:
-        return {}
-
-    sections: list[list[str]] = []
-    current: list[str] = []
-    for line in raw_diff.splitlines():
-        if line.startswith("diff --git "):
-            if current:
-                sections.append(current)
-            current = [line]
-        elif current:
-            current.append(line)
-    if current:
-        sections.append(current)
-
-    by_file: dict[str, str] = {}
-    for section in sections:
-        target_path: str | None = None
-        fallback_path: str | None = None
-        match = _DIFF_GIT_HEADER_RE.match(section[0])
-        if match:
-            b_path = match.group(3) or match.group(4)
-            a_path = match.group(1) or match.group(2)
-            fallback_path = _normalize_git_path(b_path or a_path or "")
-
-        for line in section[1:]:
-            if line.startswith("rename to "):
-                target_path = _normalize_git_path(line[len("rename to ") :])
-            elif line.startswith("+++ "):
-                parsed = _extract_diff_header_path(line, "+++ ")
-                if parsed is not None:
-                    target_path = parsed
-                break
-
-        key = target_path or fallback_path
-        if key:
-            by_file[key] = "\n".join(section) + "\n"
-
-    return by_file
+    return {
+        _normalize_git_path(file_diff.path): "\n".join(file_diff.lines) + "\n"
+        for file_diff in split_files(raw_diff)
+    }
 
 
 def get_file_at_commit(repo_root: Path, commit_hash: str, file_path: str) -> str | None:
