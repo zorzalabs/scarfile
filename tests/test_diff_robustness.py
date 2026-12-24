@@ -82,7 +82,20 @@ def test_mcp_reads_diffs_with_unusual_file_names(tmp_path: Path, name: str) -> N
     ]
 
 
-@pytest.mark.parametrize("char", ["\f", "\v", "\x1c", "\x85", "\u2028"])
+@pytest.mark.parametrize("newline", ["\r\n", "\n"])
+def test_line_endings_do_not_move_symbols(tmp_path: Path, newline: str) -> None:
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "config", "core.autocrlf", "false")
+    _commit(repo, "app.py", SOURCE.replace("\n", newline), "feat: add app")
+    _commit(repo, "app.py", FIXED.replace("\n", newline), "fix: wrong number")
+
+    assert _scanned_symbols(repo, "app.py") == ["app.py::second"]
+
+    _write(repo, "app.py", EDITED.replace("\n", newline))
+    assert _checked_symbols(repo) == {"app.py": ("app.py::first",)}
+
+
+@pytest.mark.parametrize("char", ["\f", "\v", "\x1c", "\x85", "\u2028", "\r"])
 def test_only_newlines_count_as_line_breaks(tmp_path: Path, char: str) -> None:
     """Git counts `\\n` only. Python's `splitlines` also splits at form feeds and others."""
     source = f'NOTE = """{char}\n{char}{char}{char}"""\n\n' + SOURCE

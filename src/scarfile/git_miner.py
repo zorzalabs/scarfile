@@ -244,16 +244,20 @@ class SignalClassification:
 
 def _run_git(repo_path: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
     try:
-        return subprocess.run(
+        result = subprocess.run(
             ["git", "-C", str(repo_path), *args],
             capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
             check=False,
         )
     except FileNotFoundError as exc:
         raise GitMinerError("`git` executable not found in PATH.") from exc
+    # Text mode would turn a lone "\r" into a line break and shift line numbers.
+    return subprocess.CompletedProcess(
+        result.args,
+        result.returncode,
+        stdout=result.stdout.decode("utf-8", errors="replace"),
+        stderr=result.stderr.decode("utf-8", errors="replace"),
+    )
 
 
 def resolve_repo_root(repo_path: Path) -> Path:
