@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+
+_ESCAPE_RE = re.compile(rb"\\([0-7]{3}|.)")
+_ESCAPED_CHARS = {b"a": b"\a", b"b": b"\b", b"f": b"\f", b"n": b"\n", b"r": b"\r", b"t": b"\t", b"v": b"\v"}
 
 
 @dataclass(frozen=True)
@@ -71,5 +75,17 @@ def _plain_name(raw: str) -> str:
     """Undo what git adds around a name: quotes, and a tab after names with spaces."""
     name = raw.split("\t", 1)[0].rstrip("\r")
     if len(name) > 1 and name.startswith('"') and name.endswith('"'):
-        return name[1:-1]
+        return _unquote(name[1:-1])
     return name
+
+
+def _unquote(quoted: str) -> str:
+    """Decode the escapes git uses in quoted names: `\\"`, `\\t`, or bytes such as `\\303`."""
+
+    def decode(match: re.Match[bytes]) -> bytes:
+        code = match.group(1)
+        if len(code) == 3:
+            return bytes([int(code, 8) & 0xFF])
+        return _ESCAPED_CHARS.get(code, code)
+
+    return _ESCAPE_RE.sub(decode, quoted.encode("utf-8")).decode("utf-8", errors="replace")

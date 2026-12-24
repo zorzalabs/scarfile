@@ -1,0 +1,94 @@
+"""Diffs are read correctly whatever the file names, line breaks and git settings."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+from git_helpers import git, init_repo
+from typer.testing import CliRunner
+
+from scarfile.ast_anchor import parse_multi_file_diff
+from scarfile.checker import check_repository
+from scarfile.cli import app
+from scarfile.mcp_server import check_diff_risk
+from scarfile.store import DEFAULT_DB_RELATIVE_PATH, ScarStore
+
+SOURCE = "def first():\n    return 1\n\n\ndef second():\n    return 2\n"
+FIXED = SOURCE.replace("2", "3")
+EDITED = FIXED.replace("1", "4")
+
+
+def _write(repo: Path, name: str, content: str) -> None:
+    target = repo / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(content.encode("utf-8"))
+
+
+def _commit(repo: Path, name: str, content: str, message: str) -> None:
+    _write(repo, name, content)
+    git(repo, "add", "--", name)
+    git(repo, "commit", "-m", message)
+
+
+def _scanned_symbols(repo: Path, name: str) -> list[str]:
+    result = CliRunner().invoke(app, ["scan", str(repo)])
+    assert result.exit_code == 0, result.output
+    with ScarStore(repo / DEFAULT_DB_RELATIVE_PATH) as store:
+        return [s.invariant.symbol_id for s in store.get_invariants_for_file(name)]
+
+
+def _checked_symbols(repo: Path) -> dict[str, tuple[str, ...]]:
+    return {t.file_path: t.touched_symbols for t in check_repository(repo).targets}
+
+
+NAMES = [
+    "my file.py",
+    "src/café.py",
+    "src/日本語.py",
+    "a b/c b/d.py",
+    pytest.param(
+        'say "hi".py', marks=pytest.mark.skipif(os.name == "nt", reason="not allowed on Windows")
+    ),
+    pytest.param(
+        "tab\there.py", marks=pytest.mark.skipif(os.name == "nt", reason="not allowed on Windows")
+    ),
+]
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_unusual_file_names_are_anchored(tmp_path: Path, name: str) -> None:
+    repo = init_repo(tmp_path / "repo")
+    _commit(repo, name, SOURCE, "feat: add file")
+    _commit(repo, name, FIXED, "fix: wrong number")
+
+    assert _scanned_symbols(repo, name) == [f"{name}::second"]
+
+    _write(repo, name, EDITED)
+    assert _checked_symbols(repo) == {name: (f"{name}::first",)}
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_mcp_reads_diffs_with_unusual_file_names(tmp_path: Path, name: str) -> None:
+    repo = init_repo(tmp_path / "repo")
+    _commit(repo, name, SOURCE, "feat: add file")
+    _write(repo, name, SOURCE.replace("1", "4"))
+
+    answer = check_diff_risk(git(repo, "diff") + "\n", repo_path=str(repo))
+
+    assert [(f["file_path"], f["touched_symbols"]) for f in answer["modified_files"]] == [
+        (name, [f"{name}::first"])
+    ]
+
+
+def test_a_top_level_folder_named_like_a_prefix_is_kept() -> None:
+    diff = "diff --git a/b/app.py b/b/app.py\n--- a/b/app.py\n+++ b/b/app.py\n@@ -1 +1 @@\n-x\n+y\n"
+
+    assert list(parse_multi_file_diff(diff)) == ["b/app.py"]
+
+
+def test_a_folder_named_like_the_second_prefix_does_not_cut_the_name() -> None:
+    diff = "diff --git a/x b/y.bin b/x b/y.bin\nBinary files a/x b/y.bin and b/x b/y.bin differ\n"
+
+    assert list(parse_multi_file_diff(diff)) == ["x b/y.bin"]
