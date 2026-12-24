@@ -121,6 +121,7 @@ def test_only_newlines_count_as_line_breaks(tmp_path: Path, char: str) -> None:
         ("diff.interHunkContext", "20"),
         ("core.quotePath", "true"),
         ("color.ui", "always"),
+        ("i18n.logOutputEncoding", "ISO-8859-1"),
     ],
     ids=lambda s: s[0],
 )

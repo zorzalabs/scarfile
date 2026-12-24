@@ -546,6 +546,7 @@ def mine_repository(
     cmd = [
         "log",
         "--no-color",
+        "--encoding=UTF-8",
         "-M",
         "--diff-merges=first-parent",
         "--name-status",
