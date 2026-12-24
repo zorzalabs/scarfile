@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import io
+import sys
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
 from pathlib import Path
@@ -631,6 +633,10 @@ def mcp() -> None:
 
 def main() -> None:
     """Entry point for the `scarfile` console script."""
+    for stream in (sys.stdout, sys.stderr):
+        # Print "?" for characters the console can't show, instead of crashing.
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="replace")
     app()
 
 
