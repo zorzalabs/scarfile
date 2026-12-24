@@ -51,9 +51,9 @@ def _read_section(section: list[str]) -> FileDiff | None:
         if line.startswith("rename to "):
             path = _plain_name(line[len("rename to ") :])
         elif line.startswith("+++ "):
-            new_path = header_path(line)
-            is_deleted = new_path is None
-            path = new_path or path
+            is_deleted = _plain_name(line[4:]) == "/dev/null"
+            if path is None:
+                path = header_path(line)
             break
     if not path:
         return None
@@ -61,11 +61,17 @@ def _read_section(section: list[str]) -> FileDiff | None:
 
 
 def _path_from_git_line(line: str) -> str | None:
-    """Read the name from `diff --git a/<name> b/<name>`, where the name may contain spaces."""
+    """Read the name from `diff --git a/<name> b/<name>`, where the name may contain spaces.
+
+    The prefixes depend on the user's git settings: `a/` and `b/`, others such as `i/` and
+    `w/`, or none. Without prefixes both names are the same.
+    """
     names = line[len("diff --git ") :].rstrip("\r")
     middle = len(names) // 2
     old, new = _plain_name(names[:middle]), _plain_name(names[middle + 1 :])
-    if old[2:] == new[2:]:
+    if old == new:
+        return new
+    if old[1:] == new[1:] and new[1:2] == "/":
         return new[2:]
     _, found, renamed = names.rpartition(" b/")
     return renamed if found else None

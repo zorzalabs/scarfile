@@ -92,3 +92,20 @@ def test_a_folder_named_like_the_second_prefix_does_not_cut_the_name() -> None:
     diff = "diff --git a/x b/y.bin b/x b/y.bin\nBinary files a/x b/y.bin and b/x b/y.bin differ\n"
 
     assert list(parse_multi_file_diff(diff)) == ["x b/y.bin"]
+
+
+@pytest.mark.parametrize(
+    ("setting", "name"),
+    [("diff.noprefix", "app.py"), ("diff.noprefix", "b/app.py"), ("diff.mnemonicPrefix", "app.py")],
+)
+def test_mcp_reads_diffs_made_with_other_prefixes(tmp_path: Path, setting: str, name: str) -> None:
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "config", setting, "true")
+    _commit(repo, name, SOURCE, "feat: add app")
+    _write(repo, name, SOURCE.replace("1", "4"))
+
+    answer = check_diff_risk(git(repo, "diff") + "\n", repo_path=str(repo))
+
+    assert [(f["file_path"], f["touched_symbols"]) for f in answer["modified_files"]] == [
+        (name, [f"{name}::first"])
+    ]
