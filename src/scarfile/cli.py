@@ -78,6 +78,11 @@ SIGNAL_STYLES: dict[str, str] = {
 }
 
 
+def _print_error(message: object) -> None:
+    # Text keeps square brackets and emoji codes as they are. A plain string would be read as markup.
+    err_console.print(Text.assemble(("Error:", "bold red"), f" {message}"))
+
+
 def _resolve_target_file(file_arg: str, repo_root: Path | None) -> str:
     candidate = Path(file_arg)
     if repo_root is not None:
@@ -176,7 +181,7 @@ def scan(
             symbol_resolver=_resolve_diff_symbols,
         )
     except GitMinerError as exc:
-        err_console.print(f"[bold red]Error:[/bold red] {exc}")
+        _print_error(exc)
         raise typer.Exit(code=1) from exc
 
     db_path = (
@@ -272,12 +277,12 @@ def pin(
     try:
         repo_root = resolve_repo_root(repo)
     except GitMinerError as exc:
-        err_console.print(f"[bold red]Error:[/bold red] {exc}")
+        _print_error(exc)
         raise typer.Exit(code=1) from exc
 
     cleaned_rule = rule.strip()
     if not cleaned_rule:
-        err_console.print("[bold red]Error:[/bold red] Rule text must not be empty.")
+        _print_error("Rule text must not be empty.")
         raise typer.Exit(code=1)
 
     if "::" in target:
@@ -285,15 +290,13 @@ def pin(
         file_path = _resolve_target_file(raw_file, repo_root)
         symbol_part = raw_symbol.strip()
         if not file_path or not symbol_part:
-            err_console.print(
-                "[bold red]Error:[/bold red] Invalid target. Use `<file>` or `<file>::<symbol>`."
-            )
+            _print_error("Invalid target. Use `<file>` or `<file>::<symbol>`.")
             raise typer.Exit(code=1)
         symbol_id = f"{file_path}::{symbol_part}"
     else:
         file_path = _resolve_target_file(target, repo_root)
         if not file_path:
-            err_console.print("[bold red]Error:[/bold red] Target file path must not be empty.")
+            _print_error("Target file path must not be empty.")
             raise typer.Exit(code=1)
         symbol_id = ""
 
@@ -325,7 +328,7 @@ def rules(
     try:
         repo_root = resolve_repo_root(repo)
     except GitMinerError as exc:
-        err_console.print(f"[bold red]Error:[/bold red] {exc}")
+        _print_error(exc)
         raise typer.Exit(code=1) from exc
 
     rules_path = repo_root / DEFAULT_RULES_RELATIVE_PATH
@@ -375,7 +378,7 @@ def check(
     try:
         result = check_repository(repo, staged=staged, db_path=db)
     except GitMinerError as exc:
-        err_console.print(f"[bold red]Error:[/bold red] {exc}")
+        _print_error(exc)
         raise typer.Exit(code=1) from exc
 
     if not result.db_exists:
@@ -492,7 +495,7 @@ def explain(
         repo_root = resolve_repo_root(repo)
     except GitMinerError as exc:
         if db is None:
-            err_console.print(f"[bold red]Error:[/bold red] {exc}")
+            _print_error(exc)
             raise typer.Exit(code=1) from exc
 
     if db is not None:
@@ -506,8 +509,12 @@ def explain(
 
     if not db_path.exists() and not has_rules_file:
         err_console.print(
-            f"[bold red]Database not found:[/bold red] {db_path}\n"
-            "Run [bold]scarfile scan[/bold] first to index git history."
+            Text.assemble(
+                ("Database not found:", "bold red"),
+                f" {db_path}\nRun ",
+                ("scarfile scan", "bold"),
+                " first to index git history.",
+            )
         )
         raise typer.Exit(code=1)
 

@@ -1,0 +1,48 @@
+"""Text from users and from git is printed as it is, never read as Rich markup."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from git_helpers import commit_file, init_repo
+from typer.testing import CliRunner, Result
+
+from scarfile.cli import app
+
+# The first disappears when read as markup, the second crashes, the third becomes an emoji.
+TRICKY = ["[str]", "[/api]", ":bug:"]
+
+
+@pytest.fixture(params=TRICKY)
+def text(request: pytest.FixtureRequest) -> str:
+    return request.param
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    path = init_repo(tmp_path / "repo")
+    commit_file(path, "app.py", "x = 1\n", "feat: add app")
+    return path
+
+
+def _run(repo: Path, *args: str) -> Result:
+    result = CliRunner().invoke(app, [*args, "--repo", str(repo)], env={"COLUMNS": "200"})
+    assert result.exit_code == 0, result.output
+    return result
+
+
+def _scan(repo: Path) -> Result:
+    result = CliRunner().invoke(app, ["scan", str(repo)], env={"COLUMNS": "200"})
+    assert result.exit_code == 0, result.output
+    return result
+
+
+@pytest.mark.parametrize("command", [["rules"], ["check"], ["pin", "a.py", "x"], ["explain", "a.py"]])
+def test_errors_show_paths_as_written(tmp_path: Path, command: list[str]) -> None:
+    missing = tmp_path / "missing[bold]"
+
+    result = CliRunner().invoke(app, [*command, "--repo", str(missing)], env={"COLUMNS": "400"})
+
+    assert result.exit_code == 1
+    assert "missing[bold]" in result.stderr
