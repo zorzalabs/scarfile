@@ -4,6 +4,8 @@
 
 - Go support: scars and pinned rules now attach to functions, methods, types, interface methods, function variables and named closures.
 - Scanning again replaces a commit's old scars. Before, upgrading could leave the same fix listed twice.
+- `scarfile rules` lists all pinned rules. Thanks to @shahlal07.
+- `scarfile --version`. Thanks to @shahlal07.
 
 After upgrading, run `scarfile scan` once to attach existing Go scars to their symbols.
 
