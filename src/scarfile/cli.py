@@ -122,7 +122,7 @@ def _resolve_diff_symbols(file_path: str, source: str, file_diff: str) -> list[s
 
 def _build_pinned_rules_table(title: str, pinned_rules: list[PinnedRule]) -> Table:
     table = Table(
-        title=title,
+        title=Text(title),
         show_header=True,
         header_style="bold",
         show_lines=True,
@@ -134,10 +134,10 @@ def _build_pinned_rules_table(title: str, pinned_rules: list[PinnedRule]) -> Tab
     for rule_item in pinned_rules:
         short_date = rule_item.created_at[:10] if rule_item.created_at else ""
         table.add_row(
-            rule_item.id,
-            rule_item.symbol_id or rule_item.file_path,
-            short_date,
-            rule_item.rule,
+            Text(rule_item.id),
+            Text(rule_item.symbol_id or rule_item.file_path),
+            Text(short_date),
+            Text(rule_item.rule),
         )
     return table
 

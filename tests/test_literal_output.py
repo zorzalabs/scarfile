@@ -46,6 +46,15 @@ def test_pin_shows_the_symbol_as_written(repo: Path, text: str) -> None:
     assert f"app.py::get{text}" in _run(repo, "pin", f"app.py::get{text}", "Keep it").output
 
 
+def test_rules_shows_rules_as_written(repo: Path, text: str) -> None:
+    _run(repo, "pin", f"app.py::get{text}", f"Return {text} here")
+
+    output = _run(repo, "rules").output
+
+    assert f"Return {text} here" in output
+    assert f"app.py::get{text}" in output
+
+
 @pytest.mark.parametrize("command", [["rules"], ["check"], ["pin", "a.py", "x"], ["explain", "a.py"]])
 def test_errors_show_paths_as_written(tmp_path: Path, command: list[str]) -> None:
     missing = tmp_path / "missing[bold]"
