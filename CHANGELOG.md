@@ -6,6 +6,7 @@
 
 - Go support: scars and pinned rules now attach to functions, methods, types, interface methods, function variables and named closures.
 - Scanning again replaces a commit's old scars. Before, upgrading could leave the same fix listed twice.
+- Text in square brackets, such as `list[str]` or `[/api]`, is printed as written. Before, it could disappear or crash the command.
 - `scarfile rules` lists all pinned rules. Thanks to @shahlal07.
 - `scarfile --version`. Thanks to @shahlal07.
 
