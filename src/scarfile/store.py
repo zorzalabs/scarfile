@@ -245,7 +245,7 @@ class RuleStore:
         """Persist pinned rules as clean, deterministic git-trackable JSON."""
         self.rules_path.parent.mkdir(parents=True, exist_ok=True)
         serialized = json.dumps([r.to_dict() for r in rules], indent=2) + "\n"
-        self.rules_path.write_text(serialized, encoding="utf-8")
+        self.rules_path.write_text(serialized, encoding="utf-8", newline="\n")
 
     def add_rule(
         self,

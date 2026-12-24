@@ -68,3 +68,14 @@ def test_rules_outside_git_repository_exits_one(tmp_path: Path) -> None:
     assert result.exit_code == 1
     assert "Not a git repository" in result.output
     assert "Traceback" not in result.output
+
+
+def test_rules_file_uses_the_same_line_endings_everywhere(tmp_path: Path) -> None:
+    """The file is in git, so saving it on Windows must not change every line."""
+    store = RuleStore(tmp_path / "rules.json")
+    store.add_rule(file_path="README.md", rule="Keep steps short")
+
+    content = (tmp_path / "rules.json").read_bytes()
+
+    assert b"\r" not in content
+    assert content.endswith(b"]\n")
