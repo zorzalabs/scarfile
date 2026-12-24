@@ -1,9 +1,17 @@
 #!/usr/bin/env bash
+# Build the example repository from the README.
+# Usage: make_demo_repo.sh [new-directory]   (default: /tmp/scarfile-demo, replaced if it exists)
 set -euo pipefail
 
-DEMO_DIR="/tmp/scarfile-demo"
+DEFAULT_DIR="/tmp/scarfile-demo"
+DEMO_DIR="${1:-$DEFAULT_DIR}"
 
-rm -rf "$DEMO_DIR"
+if [ "$DEMO_DIR" = "$DEFAULT_DIR" ]; then
+    rm -rf "$DEMO_DIR"
+elif [ -e "$DEMO_DIR" ]; then
+    echo "$DEMO_DIR already exists. Pass a directory that doesn't exist yet." >&2
+    exit 1
+fi
 mkdir -p "$DEMO_DIR/auth"
 cd "$DEMO_DIR"
 
