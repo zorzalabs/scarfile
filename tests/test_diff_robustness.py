@@ -111,6 +111,33 @@ def test_only_newlines_count_as_line_breaks(tmp_path: Path, char: str) -> None:
     assert sorted(_scanned_symbols(repo, "app.py")) == ["app.py::first", "app.py::second"]
 
 
+@pytest.mark.parametrize(
+    "setting",
+    [
+        ("diff.noprefix", "true"),
+        ("diff.mnemonicPrefix", "true"),
+        ("diff.dstPrefix", "after/"),
+        ("diff.interHunkContext", "20"),
+        ("core.quotePath", "true"),
+        ("color.ui", "always"),
+    ],
+    ids=lambda s: s[0],
+)
+def test_git_settings_do_not_change_the_result(tmp_path: Path, setting: tuple[str, str]) -> None:
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "config", *setting)
+    _commit(repo, "a/café.py", SOURCE, "feat: add file")
+    _commit(repo, "a/café.py", FIXED, "fix: wrong number in café")
+
+    assert _scanned_symbols(repo, "a/café.py") == ["a/café.py::second"]
+    with ScarStore(repo / DEFAULT_DB_RELATIVE_PATH) as store:
+        summaries = [s.invariant.summary for s in store.get_invariants_for_file("a/café.py")]
+    assert summaries == ["fix: wrong number in café"]
+
+    _write(repo, "a/café.py", EDITED)
+    assert _checked_symbols(repo) == {"a/café.py": ("a/café.py::first",)}
+
+
 def test_a_top_level_folder_named_like_a_prefix_is_kept() -> None:
     diff = "diff --git a/b/app.py b/b/app.py\n--- a/b/app.py\n+++ b/b/app.py\n@@ -1 +1 @@\n-x\n+y\n"
 

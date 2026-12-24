@@ -182,6 +182,17 @@ class GitMinerError(RuntimeError):
     """Raised when a git repository cannot be inspected."""
 
 
+# Diffs have to look the same whatever the user's git settings are.
+_DIFF_OPTIONS = (
+    "--no-color",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "--unified=0",
+    "--inter-hunk-context=0",
+    "-M",
+)
+
+
 @dataclass(frozen=True)
 class FileChange:
     """Single file status entry from `git log --name-status`."""
@@ -418,10 +429,8 @@ def get_commit_file_diffs(repo_root: Path, commit_hash: str) -> dict[str, str]:
         repo_root,
         [
             "show",
-            "--no-color",
+            *_DIFF_OPTIONS,
             "--format=",
-            "--unified=0",
-            "-M",
             "--diff-merges=first-parent",
             commit_hash,
         ],
@@ -433,7 +442,7 @@ def get_commit_file_diffs(repo_root: Path, commit_hash: str) -> dict[str, str]:
 
 def get_working_tree_diff(repo_root: Path, *, staged: bool = False) -> str:
     """Return `-U0` unified git diff for unstaged or staged (`--cached`) changes."""
-    cmd = ["diff", "--no-color", "--unified=0", "-M"]
+    cmd = ["diff", *_DIFF_OPTIONS]
     if staged:
         cmd.append("--cached")
     result = _run_git(repo_root, cmd)
