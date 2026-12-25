@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from scarfile.diff_text import split_files
+from scarfile.ignore import IgnoreRules
 from scarfile.noise import has_generated_header, is_maintenance_bot, skipped_file_kind
 
 SymbolResolver = Callable[[str, str, str], Sequence[str]]
@@ -555,12 +556,21 @@ def _build_invariant_summary(
     return f"{subject} [{'; '.join(extras)}]"
 
 
+def _skip_reason(file_path: str, ignore: IgnoreRules) -> str | None:
+    """Return why a file gets no scars, or None. The user's patterns win over the built-in list."""
+    decision = ignore.decide(file_path)
+    if decision is None:
+        return skipped_file_kind(file_path)
+    return "ignored file" if decision else None
+
+
 def mine_repository(
     repo_path: str | Path,
     *,
     max_commits: int | None = None,
     hotspot_threshold: int = 3,
     symbol_resolver: SymbolResolver | None = None,
+    ignore: IgnoreRules | None = None,
 ) -> MineResult:
     """Mine git log for high-signal regression, revert, workaround, and hotspot invariants."""
     repo_root = resolve_repo_root(Path(repo_path))
@@ -595,6 +605,7 @@ def mine_repository(
     if not raw_output:
         return MineResult(repo_root=repo_root, commits=[], invariants=[])
 
+    ignore = ignore or IgnoreRules()
     commits: list[MinedCommit] = []
     invariants: list[MinedInvariant] = []
     rename_map: dict[str, str] = {}
@@ -643,7 +654,7 @@ def mine_repository(
         if is_maintenance_bot(author_name, author_email):
             continue
 
-        scar_files = [path for path in canonical_files if skipped_file_kind(path) is None]
+        scar_files = [path for path in canonical_files if _skip_reason(path, ignore) is None]
         if not scar_files or is_noise_commit(subject, body, scar_files, classification):
             continue
 
@@ -667,7 +678,11 @@ def mine_repository(
                     file_diff = file_diffs.get(change.path, "")
                     if file_diff:
                         source = get_file_at_commit(repo_root, commit_hash, change.path)
-                        if source is not None and has_generated_header(source):
+                        if (
+                            source is not None
+                            and has_generated_header(source)
+                            and ignore.decide(file_path) is None
+                        ):
                             continue
                         if source is not None:
                             seen_syms: set[str] = set()

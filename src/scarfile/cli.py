@@ -18,6 +18,7 @@ from rich.text import Text
 from scarfile.ast_anchor import map_diff_to_symbols
 from scarfile.checker import check_repository
 from scarfile.git_miner import GitMinerError, mine_repository, resolve_repo_root
+from scarfile.ignore import IgnoreRules
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
     DEFAULT_RULES_RELATIVE_PATH,
@@ -189,6 +190,7 @@ def scan(
             max_commits=max_commits,
             hotspot_threshold=hotspot_threshold,
             symbol_resolver=_resolve_diff_symbols,
+            ignore=IgnoreRules.load(resolve_repo_root(repo)),
         )
     except GitMinerError as exc:
         _print_error(exc)
