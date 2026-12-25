@@ -55,6 +55,24 @@ scarfile rules
 scarfile check --staged --strict
 ```
 
+### What gets skipped
+
+On `main`, coming in 0.2.0: `scan` leaves out history that says little about fragile code, and tells you how much it skipped:
+
+- lock files, `go.mod`, changelogs, and vendored, minified and generated files
+- commits by dependency and formatting bots, such as dependabot, renovate and pre-commit-ci
+- commits that only touch docs, or only fix typos and formatting
+
+To skip more, list files in `.scarfile/ignore`. It works like `.gitignore`, and a pattern with `!` brings back something Scarfile skips by default:
+
+```gitignore
+examples/
+*.sql
+!go.mod
+```
+
+For a single scan, use `scarfile scan --exclude "examples/"`. You can repeat the option. Pinned rules apply to skipped files too.
+
 ### Example warning
 
 Someone once dropped a lock from `refresh_session`, and the commit had to be reverted. When you stage a new change to that function, `scarfile check --staged` prints:
@@ -174,6 +192,7 @@ Any other file extension—or any file with syntax errors—automatically falls 
   .scarfile/*.db
   .scarfile/*.db-*
   ```
+- `.scarfile/ignore` — optional patterns for files to leave out of scans. Commit this file to git.
 - `.scarfile/rules.json` — human-authored rules created by `scarfile pin`. Commit this file to git so your team and coding agents share the same pinned invariants.
 
 ## Contributing
