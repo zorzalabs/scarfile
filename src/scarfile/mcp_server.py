@@ -53,7 +53,6 @@ SIGNAL_SEVERITY: dict[str, str] = {
     "workaround": "medium",
     "hotspot": "medium",
     "bugfix": "low",
-    "issue_ref": "low",
 }
 
 SEVERITY_RANK: dict[str, int] = {

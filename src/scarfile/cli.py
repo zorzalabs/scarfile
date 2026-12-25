@@ -76,7 +76,6 @@ SIGNAL_STYLES: dict[str, str] = {
     "workaround": "yellow",
     "hotspot": "bold dark_orange",
     "bugfix": "cyan",
-    "issue_ref": "blue",
 }
 
 

@@ -24,18 +24,6 @@ SIGNAL_PRIORITY: tuple[str, ...] = (
     "workaround",
     "hotfix",
     "bugfix",
-    "issue_ref",
-)
-
-HOTSPOT_ELIGIBLE_SIGNALS: frozenset[str] = frozenset(
-    {
-        "revert",
-        "regression",
-        "race_condition",
-        "workaround",
-        "hotfix",
-        "bugfix",
-    }
 )
 
 # Patterns for high-signal commit classification.
@@ -335,9 +323,8 @@ def classify_commit_message(subject: str, body: str = "") -> SignalClassificatio
     elif _BUGFIX_RE.search(full_text):
         scores["bugfix"] = 0.75
 
+    # An issue number is a link, not evidence. Squash merges put one on every commit.
     issue_refs = extract_issue_refs(full_text)
-    if issue_refs:
-        scores["issue_ref"] = 0.60
 
     ordered_signals = tuple(sig for sig in SIGNAL_PRIORITY if sig in scores)
     if not ordered_signals:
@@ -345,7 +332,7 @@ def classify_commit_message(subject: str, body: str = "") -> SignalClassificatio
             primary_signal=None,
             confidence=0.0,
             matched_signals=(),
-            issue_refs=(),
+            issue_refs=issue_refs,
         )
 
     primary = ordered_signals[0]
@@ -520,7 +507,7 @@ def _build_invariant_summary(
     secondary = [
         sig
         for sig in classification.matched_signals
-        if sig not in (classification.primary_signal, "issue_ref")
+        if sig != classification.primary_signal
     ]
     if secondary:
         extras.append(f"also: {', '.join(secondary)}")
@@ -661,8 +648,7 @@ def mine_repository(
                     )
                 )
 
-            if classification.primary_signal in HOTSPOT_ELIGIBLE_SIGNALS:
-                hotspot_commits_by_file[file_path].append(mined_commit)
+            hotspot_commits_by_file[file_path].append(mined_commit)
 
     if hotspot_threshold > 0:
         for file_path, fix_commits in sorted(hotspot_commits_by_file.items()):

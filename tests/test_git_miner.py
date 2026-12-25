@@ -93,8 +93,8 @@ def test_revert_of_bugfix_classified_as_revert(tmp_path: Path) -> None:
     assert inv_by_commit[revert_hash].signal_type == "revert"
 
 
-def test_high_signal_keywords_and_issue_references(tmp_path: Path) -> None:
-    """Detect hotfix, race_condition, workaround, regression, and standalone issue refs."""
+def test_high_signal_keywords(tmp_path: Path) -> None:
+    """Detect hotfix, race_condition, workaround and regression commits."""
     repo = init_repo(tmp_path / "signals_repo")
     commit_file(repo, "service.py", "v = 0\n", "chore: scaffold service")
 
@@ -122,13 +122,6 @@ def test_high_signal_keywords_and_issue_references(tmp_path: Path) -> None:
         "tax = 0.2\n",
         "Prevent billing regression introduced in v2",
     )
-    issue_hash = commit_file(
-        repo,
-        "retry.py",
-        "backoff = 2\n",
-        "Adjust retry backoff per PROJ-108",
-    )
-
     result = mine_repository(repo, hotspot_threshold=5)
     by_commit = {inv.commit_hash: inv for inv in result.invariants}
 
@@ -136,7 +129,6 @@ def test_high_signal_keywords_and_issue_references(tmp_path: Path) -> None:
     assert by_commit[race_hash].signal_type == "race_condition"
     assert by_commit[workaround_hash].signal_type == "workaround"
     assert by_commit[regression_hash].signal_type == "regression"
-    assert by_commit[issue_hash].signal_type == "issue_ref"
 
 
 def test_repeated_fix_hotspot_detection(tmp_path: Path) -> None:
