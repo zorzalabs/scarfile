@@ -65,6 +65,11 @@ _BUGFIX_RE = re.compile(
     re.IGNORECASE,
 )
 
+# These commits rarely touch behaviour, so what their body mentions doesn't count.
+_HOUSEKEEPING_PREFIX_RE = re.compile(
+    r"^\s*(?:chore|ci|build|tests?|docs?)(?:\([^)]+\))?!?:", re.IGNORECASE
+)
+
 # Lightweight noise-filter patterns for pure typo, formatting, and docs-only commits.
 _NOISE_PREFIX_RE = re.compile(r"^\s*(?:docs|style)(?:\([^)]+\))?!?:", re.IGNORECASE)
 _NOISE_SUBJECT_RE = re.compile(
@@ -330,9 +335,12 @@ def classify_commit_message(subject: str, body: str = "") -> SignalClassificatio
     elif _GENERAL_REVERT_RE.search(subject):
         subject_scores["revert"] = 0.85
 
+    body_keywords = _CLOSING_REFERENCE_RE.sub("", body)
+    if _HOUSEKEEPING_PREFIX_RE.search(subject):
+        body_keywords = ""
     body_scores = {
         signal: score - BODY_ONLY_PENALTY
-        for signal, score in _keyword_scores(_CLOSING_REFERENCE_RE.sub("", body)).items()
+        for signal, score in _keyword_scores(body_keywords).items()
         if signal not in subject_scores
     }
 
