@@ -7,10 +7,15 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
-from git_helpers import commit_file, init_repo
+from git_helpers import commit_file, git, init_repo
 from typer.testing import CliRunner
 
 from scarfile.cli import app
+from scarfile.mcp_server import (
+    check_diff_risk,
+    check_symbol_invariants,
+    search_repo_scars,
+)
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
     CommitRecord,
@@ -103,3 +108,20 @@ def test_explain_asks_for_a_new_scan(repo: Path) -> None:
     assert before.exit_code == after.exit_code == 0
     assert "scarfile scan" in before.stderr
     assert after.stderr == ""
+
+
+def test_mcp_answers_ask_for_a_new_scan(repo: Path) -> None:
+    (repo / "app.py").write_text("x = 3\n", encoding="utf-8")
+    diff = git(repo, "diff") + "\n"
+
+    def hints() -> list[str | None]:
+        return [
+            check_symbol_invariants("app.py", repo_path=str(repo))["auto_hint"],
+            check_diff_risk(diff, repo_path=str(repo))["auto_hint"],
+            search_repo_scars("value", repo_path=str(repo))["auto_hint"],
+        ]
+
+    assert all(hint and "scarfile scan" in hint for hint in hints())
+
+    CliRunner().invoke(app, ["scan", str(repo)])
+    assert hints() == [None, None, None]

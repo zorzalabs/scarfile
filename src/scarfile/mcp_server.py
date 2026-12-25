@@ -31,6 +31,7 @@ from scarfile.store import (
     RuleStore,
     ScarStore,
     canonicalize_symbol_id,
+    is_index_outdated,
     normalize_repo_path,
     symbol_matches,
 )
@@ -68,6 +69,11 @@ _UNSCANNED_HINT = (
     "Run 'scarfile scan' in the repository root to index git history."
 )
 
+_OUTDATED_HINT = (
+    "The index was made by another version of scarfile, so some results may be wrong. "
+    "Run 'scarfile scan' in the repository root to rebuild it."
+)
+
 
 @dataclass(frozen=True)
 class _RepoContext:
@@ -78,6 +84,7 @@ class _RepoContext:
     rules_path: Path | None
     db_exists: bool
     rules_exists: bool
+    db_outdated: bool = False
     error: str | None = None
 
     @property
@@ -89,6 +96,8 @@ class _RepoContext:
             )
         if not self.db_exists:
             return _UNSCANNED_HINT
+        if self.db_outdated:
+            return _OUTDATED_HINT
         return None
 
 
@@ -133,6 +142,7 @@ def _resolve_repo_context(repo_path: str) -> _RepoContext:
         rules_path=rules_path,
         db_exists=db_path.is_file(),
         rules_exists=rules_path.is_file(),
+        db_outdated=is_index_outdated(db_path),
     )
 
 
