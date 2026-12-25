@@ -22,6 +22,25 @@ _CHANGELOG_STEMS: frozenset[str] = frozenset(
     {"changelog", "changes", "history", "news", "release-notes", "release_notes", "releasenotes"}
 )
 _TEXT_EXTENSIONS: frozenset[str] = frozenset({"", ".adoc", ".md", ".mdx", ".org", ".rst", ".txt"})
+_VENDOR_DIRECTORIES: frozenset[str] = frozenset(
+    {
+        "bower_components",
+        "godeps",
+        "node_modules",
+        "site-packages",
+        "third-party",
+        "third_party",
+        "vendor",
+    }
+)
+_MINIFIED_ENDINGS: tuple[str, ...] = (
+    ".min.js",
+    ".min.mjs",
+    ".min.css",
+    ".js.map",
+    ".mjs.map",
+    ".css.map",
+)
 
 
 def skipped_file_kind(file_path: str) -> str | None:
@@ -31,4 +50,8 @@ def skipped_file_kind(file_path: str) -> str | None:
         return "lock file"
     if path.stem in _CHANGELOG_STEMS and path.suffix in _TEXT_EXTENSIONS:
         return "changelog"
+    if not _VENDOR_DIRECTORIES.isdisjoint(path.parts[:-1]):
+        return "vendored file"
+    if path.name.endswith(_MINIFIED_ENDINGS):
+        return "minified file"
     return None

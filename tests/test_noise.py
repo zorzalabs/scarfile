@@ -25,7 +25,20 @@ def test_changelogs_are_skipped(path: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "path", ["src/lock.py", "history.py", "src/changes.go", "package.json", "Cargo.toml", "a.md"]
+    "path",
+    ["vendor/github.com/pkg/errors/errors.go", "web/node_modules/a/index.js", "third_party/z.c"],
+)
+def test_vendored_files_are_skipped(path: str) -> None:
+    assert skipped_file_kind(path) == "vendored file"
+
+
+@pytest.mark.parametrize("path", ["static/app.min.js", "css/site.min.css", "dist/app.js.map"])
+def test_minified_files_are_skipped(path: str) -> None:
+    assert skipped_file_kind(path) == "minified file"
+
+
+@pytest.mark.parametrize(
+    "path", ["src/vendor.py", "src/lock.py", "history.py", "src/changes.go", "package.json", "Cargo.toml", "a.md"]
 )
 def test_normal_files_are_kept(path: str) -> None:
     assert skipped_file_kind(path) is None
