@@ -9,7 +9,7 @@ from git_helpers import commit_files, init_repo
 
 from scarfile.ast_anchor import map_diff_to_symbols
 from scarfile.git_miner import mine_repository
-from scarfile.noise import has_generated_header, skipped_file_kind
+from scarfile.noise import has_generated_header, is_maintenance_bot, skipped_file_kind
 
 
 @pytest.mark.parametrize(
@@ -128,3 +128,46 @@ def test_fix_in_a_file_with_a_generated_header_leaves_no_scar(tmp_path: Path) ->
     )
 
     assert {inv.file_path for inv in result.invariants} == {"main.go"}
+
+
+@pytest.mark.parametrize(
+    ("name", "email"),
+    [
+        ("dependabot[bot]", "49699333+dependabot[bot]@users.noreply.github.com"),
+        ("dependabot-preview[bot]", "support@dependabot.com"),
+        ("renovate[bot]", "29139614+renovate[bot]@users.noreply.github.com"),
+        ("Renovate Bot", "bot@renovateapp.com"),
+        ("pre-commit-ci[bot]", "66853113+pre-commit-ci[bot]@users.noreply.github.com"),
+        ("github-actions[bot]", "github-actions[bot]@users.noreply.github.com"),
+    ],
+)
+def test_maintenance_bots_are_recognised(name: str, email: str) -> None:
+    assert is_maintenance_bot(name, email)
+
+
+@pytest.mark.parametrize(
+    ("name", "email"),
+    [
+        ("Ada Bothwell", "ada@example.com"),
+        ("Renovate Smith", "smith@example.com"),
+        # Coding agents write real fixes, so their history counts.
+        ("copilot-swe-agent[bot]", "198982749+Copilot@users.noreply.github.com"),
+    ],
+)
+def test_other_authors_are_not_maintenance_bots(name: str, email: str) -> None:
+    assert not is_maintenance_bot(name, email)
+
+
+def test_bot_commits_leave_no_scars(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path / "repo")
+    bot = {
+        "GIT_AUTHOR_NAME": "dependabot[bot]",
+        "GIT_AUTHOR_EMAIL": "49699333+dependabot[bot]@users.noreply.github.com",
+    }
+    commit_files(repo, {"setup.py": "a = 1\n"}, "fix(deps): bump a to fix a crash", env_extra=bot)
+    fix = commit_files(repo, {"setup.py": "a = 2\n"}, "fix: wrong version of a")
+
+    result = mine_repository(repo)
+
+    assert len(result.commits) == 2
+    assert {inv.commit_hash for inv in result.invariants} == {fix}

@@ -52,6 +52,31 @@ _GENERATED_HEADER_RE = re.compile(
 )
 _HEADER_LINES = 20
 
+# Only bots that do upkeep. Coding agents also commit as "[bot]", but they write real fixes.
+_MAINTENANCE_BOTS: frozenset[str] = frozenset(
+    {
+        "allcontributors",
+        "dependabot",
+        "dependabot-preview",
+        "github-actions",
+        "greenkeeper",
+        "imgbot",
+        "pre-commit-ci",
+        "pyup-bot",
+        "renovate",
+        "renovate-bot",
+        "snyk-bot",
+    }
+)
+
+
+def is_maintenance_bot(author_name: str, author_email: str) -> bool:
+    """Return True for bots that only update dependencies, formatting and the like."""
+    name = author_name.strip().lower().removesuffix("[bot]").replace(" ", "-")
+    # GitHub writes bot addresses as "<id>+<name>[bot]@users.noreply.github.com".
+    account = author_email.strip().lower().split("@", 1)[0].rsplit("+", 1)[-1]
+    return name in _MAINTENANCE_BOTS or account.removesuffix("[bot]") in _MAINTENANCE_BOTS
+
 
 def has_generated_header(source: str) -> bool:
     """Return True if a comment at the top of the file says it was generated."""

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from scarfile.diff_text import split_files
-from scarfile.noise import has_generated_header, skipped_file_kind
+from scarfile.noise import has_generated_header, is_maintenance_bot, skipped_file_kind
 
 SymbolResolver = Callable[[str, str, str], Sequence[str]]
 
@@ -638,6 +638,9 @@ def mine_repository(
         commits.append(mined_commit)
 
         if classification.primary_signal is None or not canonical_files:
+            continue
+
+        if is_maintenance_bot(author_name, author_email):
             continue
 
         scar_files = [path for path in canonical_files if skipped_file_kind(path) is None]
