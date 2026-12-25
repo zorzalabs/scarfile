@@ -27,6 +27,7 @@ from scarfile.store import (
     PinnedRule,
     RuleStore,
     ScarStore,
+    is_index_outdated,
     normalize_repo_path,
 )
 
@@ -241,8 +242,9 @@ def scan(
         for inv in result.invariants
     ]
 
+    was_outdated = is_index_outdated(db_path)
     with ScarStore(db_path) as store:
-        if reset:
+        if reset or was_outdated:
             store.clear()
         store.upsert_commits(commit_records)
         # A newer version may anchor or classify the same commit differently.
@@ -271,6 +273,8 @@ def scan(
             if reasons
         )
     console.print(Panel(_facts(rows), title="scarfile scan", border_style="green"))
+    if was_outdated:
+        console.print("The index was made by another version of scarfile, so it was rebuilt.")
 
     if not result.commits:
         console.print("[dim]Repository has no commits yet.[/dim]")

@@ -6,6 +6,7 @@ import json
 import sqlite3
 import uuid
 from collections.abc import Iterable, Sequence
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,6 +14,9 @@ from typing import Self
 
 DEFAULT_DB_RELATIVE_PATH = Path(".scarfile") / "scarfile.db"
 DEFAULT_RULES_RELATIVE_PATH = Path(".scarfile") / "rules.json"
+
+# Raise this whenever a scan would record something different for the same history.
+INDEX_VERSION = 1
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS commits (
@@ -76,6 +80,18 @@ END;
 
 def _utc_now_iso() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def is_index_outdated(db_path: Path) -> bool:
+    """Return True if another version of scarfile wrote this index, so it needs a new scan."""
+    if not db_path.is_file():
+        return False
+    try:
+        with closing(sqlite3.connect(db_path)) as connection:
+            version = connection.execute("PRAGMA user_version").fetchone()[0]
+    except sqlite3.Error:
+        return False
+    return version != INDEX_VERSION
 
 
 def normalize_repo_path(path: str) -> str:
@@ -335,14 +351,21 @@ class ScarStore:
 
     def init_schema(self) -> None:
         """Create tables, indexes, FTS5 virtual table, and sync triggers."""
+        is_new = self._conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone() is None
         with self._conn:
             self._conn.executescript(SCHEMA_SQL)
+            if is_new:
+                self._mark_up_to_date()
 
     def clear(self) -> None:
         """Remove all stored invariants and commits."""
         with self._conn:
             self._conn.execute("DELETE FROM invariants;")
             self._conn.execute("DELETE FROM commits;")
+            self._mark_up_to_date()
+
+    def _mark_up_to_date(self) -> None:
+        self._conn.execute(f"PRAGMA user_version = {INDEX_VERSION}")
 
     def upsert_commits(self, commits: Iterable[CommitRecord]) -> int:
         """Insert or update commit records in bulk."""
