@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from scarfile.diff_text import split_files
+from scarfile.noise import skipped_file_kind
 
 SymbolResolver = Callable[[str, str, str], Sequence[str]]
 
@@ -639,7 +640,8 @@ def mine_repository(
         if classification.primary_signal is None or not canonical_files:
             continue
 
-        if is_noise_commit(subject, body, canonical_files, classification):
+        scar_files = [path for path in canonical_files if skipped_file_kind(path) is None]
+        if not scar_files or is_noise_commit(subject, body, scar_files, classification):
             continue
 
         summary = _build_invariant_summary(subject, classification)
@@ -654,7 +656,7 @@ def mine_repository(
         if symbol_resolver is not None:
             file_diffs = get_commit_file_diffs(repo_root, commit_hash)
 
-        for file_path in canonical_files:
+        for file_path in scar_files:
             resolved_symbols: list[str] = []
             if symbol_resolver is not None:
                 change = change_by_canonical.get(file_path)
