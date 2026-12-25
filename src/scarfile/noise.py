@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import PurePosixPath
 
 _LOCK_FILE_NAMES: frozenset[str] = frozenset(
@@ -41,6 +42,21 @@ _MINIFIED_ENDINGS: tuple[str, ...] = (
     ".mjs.map",
     ".css.map",
 )
+_GENERATED_NAME_RE = re.compile(
+    r"(?:\.pb\.(?:go|cc|h)|_pb2(?:_grpc)?\.pyi?|\.generated\.\w+|\.g\.dart|\.freezed\.dart|\.snap)$"
+)
+_GENERATED_HEADER_RE = re.compile(
+    r"^\s*(?://|#|/?\*|--|;|<!--).*"
+    r"(?:\bgenerated\b.*\bdo not (?:edit|modify)\b|(?<!\w)@generated\b)",
+    re.IGNORECASE | re.MULTILINE,
+)
+_HEADER_LINES = 20
+
+
+def has_generated_header(source: str) -> bool:
+    """Return True if a comment at the top of the file says it was generated."""
+    header = "\n".join(source.split("\n", _HEADER_LINES)[:_HEADER_LINES])
+    return _GENERATED_HEADER_RE.search(header) is not None
 
 
 def skipped_file_kind(file_path: str) -> str | None:
@@ -54,4 +70,6 @@ def skipped_file_kind(file_path: str) -> str | None:
         return "vendored file"
     if path.name.endswith(_MINIFIED_ENDINGS):
         return "minified file"
+    if _GENERATED_NAME_RE.search(path.name):
+        return "generated file"
     return None

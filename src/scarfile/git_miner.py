@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from scarfile.diff_text import split_files
-from scarfile.noise import skipped_file_kind
+from scarfile.noise import has_generated_header, skipped_file_kind
 
 SymbolResolver = Callable[[str, str, str], Sequence[str]]
 
@@ -664,6 +664,8 @@ def mine_repository(
                     file_diff = file_diffs.get(change.path, "")
                     if file_diff:
                         source = get_file_at_commit(repo_root, commit_hash, change.path)
+                        if source is not None and has_generated_header(source):
+                            continue
                         if source is not None:
                             seen_syms: set[str] = set()
                             for sym_id in symbol_resolver(file_path, source, file_diff):
