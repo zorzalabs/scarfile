@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import re
 import subprocess
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from scarfile.diff_text import split_files
@@ -100,7 +100,7 @@ _DOC_FILE_EXTENSIONS: frozenset[str] = frozenset(
     {".md", ".mdx", ".rst", ".txt", ".adoc", ".asciidoc", ".org"}
 )
 _DOC_FILE_BASENAMES: frozenset[str] = frozenset(
-    {"readme", "license", "licence", "changelog", "changes", "authors", "notice", "copying"}
+    {"readme", "license", "licence", "changelogs", "changes", "authors", "notice", "copying"}
 )
 
 _HASH_ISSUE_RE = re.compile(r"(?:^|[\s(\[,:])(#\d+)\b")
@@ -250,6 +250,9 @@ class MineResult:
     repo_root: Path
     commits: list[MinedCommit]
     invariants: list[MinedInvariant]
+    # Reason to number of commits, and reason to number of different files.
+    skipped_commits: dict[str, int] = field(default_factory=dict)
+    skipped_files: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -561,7 +564,7 @@ def _skip_reason(file_path: str, ignore: IgnoreRules) -> str | None:
     decision = ignore.decide(file_path)
     if decision is None:
         return skipped_file_kind(file_path)
-    return "ignored file" if decision else None
+    return "ignored files" if decision else None
 
 
 def mine_repository(
@@ -608,6 +611,8 @@ def mine_repository(
     ignore = ignore or IgnoreRules()
     commits: list[MinedCommit] = []
     invariants: list[MinedInvariant] = []
+    skipped_commits: Counter[str] = Counter()
+    skipped_paths: dict[str, str] = {}
     rename_map: dict[str, str] = {}
     hotspot_commits_by_file: dict[str, list[MinedCommit]] = defaultdict(list)
 
@@ -648,14 +653,24 @@ def mine_repository(
         )
         commits.append(mined_commit)
 
+        if is_maintenance_bot(author_name, author_email):
+            skipped_commits["bots"] += 1
+            continue
+
         if classification.primary_signal is None or not canonical_files:
             continue
 
-        if is_maintenance_bot(author_name, author_email):
+        scar_files: list[str] = []
+        for file_path in canonical_files:
+            reason = _skip_reason(file_path, ignore)
+            if reason is None:
+                scar_files.append(file_path)
+            else:
+                skipped_paths[file_path] = reason
+        if not scar_files:
             continue
-
-        scar_files = [path for path in canonical_files if _skip_reason(path, ignore) is None]
-        if not scar_files or is_noise_commit(subject, body, scar_files, classification):
+        if is_noise_commit(subject, body, scar_files, classification):
+            skipped_commits["docs or formatting"] += 1
             continue
 
         summary = _build_invariant_summary(subject, classification)
@@ -683,6 +698,7 @@ def mine_repository(
                             and has_generated_header(source)
                             and ignore.decide(file_path) is None
                         ):
+                            skipped_paths[file_path] = "generated files"
                             continue
                         if source is not None:
                             seen_syms: set[str] = set()
@@ -734,4 +750,6 @@ def mine_repository(
         repo_root=repo_root,
         commits=commits,
         invariants=invariants,
+        skipped_commits=dict(skipped_commits.most_common()),
+        skipped_files=dict(Counter(skipped_paths.values()).most_common()),
     )

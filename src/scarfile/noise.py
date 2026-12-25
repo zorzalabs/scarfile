@@ -85,16 +85,16 @@ def has_generated_header(source: str) -> bool:
 
 
 def skipped_file_kind(file_path: str) -> str | None:
-    """Return what kind of noise a file is (such as "lock file"), or None for a normal file."""
+    """Return what kind of noise a file is (such as "lock files"), or None for a normal file."""
     path = PurePosixPath(file_path.lower())
     if path.name in _LOCK_FILE_NAMES or path.suffix == ".lock":
-        return "lock file"
+        return "lock files"
     if path.stem in _CHANGELOG_STEMS and path.suffix in _TEXT_EXTENSIONS:
-        return "changelog"
+        return "changelogs"
     if not _VENDOR_DIRECTORIES.isdisjoint(path.parts[:-1]):
-        return "vendored file"
+        return "vendored files"
     if path.name.endswith(_MINIFIED_ENDINGS):
-        return "minified file"
+        return "minified files"
     if _GENERATED_NAME_RE.search(path.name):
-        return "generated file"
+        return "generated files"
     return None

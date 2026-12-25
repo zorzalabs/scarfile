@@ -6,9 +6,12 @@ from pathlib import Path
 
 import pytest
 from git_helpers import commit_files, init_repo
+from typer.testing import CliRunner
 
 from scarfile.ast_anchor import map_diff_to_symbols
+from scarfile.cli import app
 from scarfile.git_miner import mine_repository
+from scarfile.ignore import IgnoreRules
 from scarfile.noise import has_generated_header, is_maintenance_bot, skipped_file_kind
 
 
@@ -17,12 +20,12 @@ from scarfile.noise import has_generated_header, is_maintenance_bot, skipped_fil
     ["go.sum", "go.mod", "web/package-lock.json", "Cargo.lock", "uv.lock", "ios/Package.resolved"],
 )
 def test_lock_files_are_skipped(path: str) -> None:
-    assert skipped_file_kind(path) == "lock file"
+    assert skipped_file_kind(path) == "lock files"
 
 
 @pytest.mark.parametrize("path", ["CHANGELOG.md", "CHANGES", "docs/changes.rst", "HISTORY.txt"])
 def test_changelogs_are_skipped(path: str) -> None:
-    assert skipped_file_kind(path) == "changelog"
+    assert skipped_file_kind(path) == "changelogs"
 
 
 @pytest.mark.parametrize(
@@ -30,12 +33,12 @@ def test_changelogs_are_skipped(path: str) -> None:
     ["vendor/github.com/pkg/errors/errors.go", "web/node_modules/a/index.js", "third_party/z.c"],
 )
 def test_vendored_files_are_skipped(path: str) -> None:
-    assert skipped_file_kind(path) == "vendored file"
+    assert skipped_file_kind(path) == "vendored files"
 
 
 @pytest.mark.parametrize("path", ["static/app.min.js", "css/site.min.css", "dist/app.js.map"])
 def test_minified_files_are_skipped(path: str) -> None:
-    assert skipped_file_kind(path) == "minified file"
+    assert skipped_file_kind(path) == "minified files"
 
 
 @pytest.mark.parametrize(
@@ -43,7 +46,7 @@ def test_minified_files_are_skipped(path: str) -> None:
     ["api/user.pb.go", "api/user_pb2.py", "api/user_pb2_grpc.pyi", "ui/__snapshots__/a.test.js.snap"],
 )
 def test_generated_files_are_skipped(path: str) -> None:
-    assert skipped_file_kind(path) == "generated file"
+    assert skipped_file_kind(path) == "generated files"
 
 
 @pytest.mark.parametrize(
@@ -171,3 +174,42 @@ def test_bot_commits_leave_no_scars(tmp_path: Path) -> None:
 
     assert len(result.commits) == 2
     assert {inv.commit_hash for inv in result.invariants} == {fix}
+
+
+def _repo_with_noise(path: Path) -> Path:
+    repo = init_repo(path)
+    bot = {"GIT_AUTHOR_NAME": "renovate[bot]", "GIT_AUTHOR_EMAIL": "bot@renovateapp.com"}
+    commit_files(repo, {"uv.lock": "1\n"}, "chore: update dependencies", env_extra=bot)
+    commit_files(repo, {"README.md": "a\n"}, "fix: broken link")
+    commit_files(repo, {"README.md": "b\n"}, "Describe the project")
+    for number in (1, 2):
+        files = {"app.py": f"a = {number}\n", "uv.lock": f"a{number}\n", "go.sum": f"{number}\n"}
+        commit_files(repo, files | {"examples/a.py": f"a = {number}\n"}, "fix: empty value")
+    return repo
+
+
+def test_skipped_commits_and_files_are_counted_by_reason(tmp_path: Path) -> None:
+    repo = _repo_with_noise(tmp_path / "repo")
+
+    result = mine_repository(repo, ignore=IgnoreRules(["examples/"]))
+
+    assert result.skipped_commits == {"bots": 1, "docs or formatting": 1}
+    # Each file counts once, however many commits touched it.
+    assert result.skipped_files == {"lock files": 2, "ignored files": 1}
+
+
+def test_scan_says_what_it_skipped(tmp_path: Path) -> None:
+    repo = _repo_with_noise(tmp_path / "repo")
+
+    result = CliRunner().invoke(app, ["scan", str(repo), "-x", "examples/"])
+
+    assert result.exit_code == 0, result.output
+    assert "2 commits (docs or formatting: 1, bots: 1)" in result.output
+    assert "3 files (lock files: 2, ignored files: 1)" in result.output
+
+
+def test_scan_without_noise_says_nothing_about_skipping(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path / "repo")
+    commit_files(repo, {"app.py": "a = 1\n"}, "fix: handle empty value")
+
+    assert "Skipped" not in CliRunner().invoke(app, ["scan", str(repo)]).output

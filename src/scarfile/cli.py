@@ -89,7 +89,10 @@ def _facts(rows: dict[str, object]) -> Text:
     """Format labelled values for a panel, with the values aligned and printed as they are."""
     width = max(len(label) for label in rows) + 2
     lines = [
-        Text.assemble((f"{label}:".ljust(width), "bold"), str(value)) for label, value in rows.items()
+        Text.assemble(
+            (f"{label}:".ljust(width), "bold"), str(value).replace("\n", "\n" + " " * width)
+        )
+        for label, value in rows.items()
     ]
     return Text("\n").join(lines)
 
@@ -248,18 +251,26 @@ def scan(
         stats = store.get_stats(top_files_limit=5)
 
     anchored_count = sum(1 for inv in result.invariants if inv.symbol_id)
-    facts = _facts(
-        {
-            "Repository": result.repo_root,
-            "Database": db_path,
-            "Commits": f"{len(result.commits)} scanned ({stats.commit_count} stored)",
-            "Invariants": (
-                f"{len(result.invariants)} extracted ({anchored_count} AST-anchored; "
-                f"{stats.invariant_count} stored across {stats.file_count} files)"
-            ),
-        }
-    )
-    console.print(Panel(facts, title="scarfile scan", border_style="green"))
+    rows: dict[str, object] = {
+        "Repository": result.repo_root,
+        "Database": db_path,
+        "Commits": f"{len(result.commits)} scanned ({stats.commit_count} stored)",
+        "Invariants": (
+            f"{len(result.invariants)} extracted ({anchored_count} AST-anchored; "
+            f"{stats.invariant_count} stored across {stats.file_count} files)"
+        ),
+    }
+    if result.skipped_commits or result.skipped_files:
+        rows["Skipped"] = "\n".join(
+            f"{sum(reasons.values())} {noun} "
+            f"({', '.join(f'{reason}: {count}' for reason, count in reasons.items())})"
+            for noun, reasons in (
+                ("commits", result.skipped_commits),
+                ("files", result.skipped_files),
+            )
+            if reasons
+        )
+    console.print(Panel(_facts(rows), title="scarfile scan", border_style="green"))
 
     if not result.commits:
         console.print("[dim]Repository has no commits yet.[/dim]")
