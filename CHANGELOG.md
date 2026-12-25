@@ -4,6 +4,14 @@
 
 **Changed:** `scarfile check --strict` now fails with exit code 3 when the repository was never scanned. Before, it passed without checking anything. If you use the pre-commit hook or `--strict` in CI, run `scarfile scan` first.
 
+**Changed:** `scan` records far fewer scars, because it no longer counts history that isn't about fragile code. On the last 600 commits of gin, Flask and ripgrep, 64% to 87% of the scars are gone.
+
+- An issue or PR number in a commit message no longer creates a scar or raises its confidence. `Fixes #12` in a commit body doesn't either.
+- Lock files, `go.mod`, changelogs, and vendored, minified and generated files are skipped. So are commits by bots such as dependabot.
+- Keywords that only appear in the commit body score lower. `chore`, `ci`, `build` and `test` commits need one in the subject.
+- `.scarfile/ignore` and `scan --exclude` leave out your own paths, with the same patterns as `.gitignore`.
+- `scan` says how many commits and files it skipped, and why.
+- After an upgrade that changes the index, `check`, `explain` and the MCP server ask you to run `scarfile scan` again, which rebuilds it.
 - Go support: scars and pinned rules now attach to functions, methods, types, interface methods, function variables and named closures.
 - Scanning again replaces a commit's old scars. Before, upgrading could leave the same fix listed twice.
 - Text in square brackets, such as `list[str]` or `[/api]`, is printed as written. Before, it could disappear or crash the command.
@@ -14,7 +22,7 @@
 - `scarfile rules` lists all pinned rules. Thanks to @shahlal07.
 - `scarfile --version`. Thanks to @shahlal07.
 
-After upgrading, run `scarfile scan` once to attach existing Go scars to their symbols and scars in files with non-ASCII names to their functions.
+After upgrading, run `scarfile scan` once to rebuild the index.
 
 ## 0.1.1 - 2026-12-23
 
