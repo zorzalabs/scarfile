@@ -32,8 +32,8 @@ def test_precision_and_recall_on_real_commits() -> None:
 
     wrong = [commit["subject"] for commit in found if not commit["scar"]]
     missed = [commit["subject"] for commit in labelled if commit not in found]
-    assert len(correct) / len(found) >= 0.78, wrong
-    assert len(correct) / len(labelled) >= 0.97, missed
+    assert len(correct) / len(found) >= 0.83, wrong
+    assert len(correct) / len(labelled) >= 0.94, missed
 
 
 @pytest.mark.parametrize(
@@ -85,3 +85,14 @@ def test_revert_named_only_in_the_body_keeps_its_score() -> None:
 
     assert classification.primary_signal == "revert"
     assert classification.confidence == 0.95
+
+
+@pytest.mark.parametrize("body", ["Fixes #964", "fix gh-12, fixes #13", "Fixes: PROJ-7"])
+def test_closing_an_issue_in_the_body_is_not_a_fix(body: str) -> None:
+    assert classify_commit_message("ripgrep: add --no-pre flag", body).matched_signals == ()
+
+
+def test_closing_a_full_issue_link_in_the_body_is_not_a_fix() -> None:
+    body = "Fix https://github.com/gin-gonic/gin/issues/1768"
+
+    assert classify_commit_message("Make the color methods public", body).matched_signals == ()

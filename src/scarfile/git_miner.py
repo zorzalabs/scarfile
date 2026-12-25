@@ -92,6 +92,10 @@ _DOC_FILE_BASENAMES: frozenset[str] = frozenset(
 )
 
 _HASH_ISSUE_RE = re.compile(r"(?:^|[\s(\[,:])(#\d+)\b")
+# "Fixes #12" closes an issue, and the issue can just as well be a feature request.
+_CLOSING_REFERENCE_RE = re.compile(
+    r"\bfix(?:es|ed)?:?\s+(?:https?://\S+|(?:[\w./-]*#|gh-|[A-Z][A-Z0-9]{1,9}-)\d+)", re.IGNORECASE
+)
 _TRACKER_ISSUE_RE = re.compile(r"\b([A-Z][A-Z0-9]{1,9}-\d+)\b")
 
 _IGNORED_TRACKER_PREFIXES: frozenset[str] = frozenset(
@@ -328,7 +332,7 @@ def classify_commit_message(subject: str, body: str = "") -> SignalClassificatio
 
     body_scores = {
         signal: score - BODY_ONLY_PENALTY
-        for signal, score in _keyword_scores(body).items()
+        for signal, score in _keyword_scores(_CLOSING_REFERENCE_RE.sub("", body)).items()
         if signal not in subject_scores
     }
 
