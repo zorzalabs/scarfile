@@ -51,6 +51,11 @@ _WORKAROUND_RE = re.compile(
     re.IGNORECASE,
 )
 
+_WORKAROUND_REMOVED_RE = re.compile(
+    r"\b(?:remov|delet|dropp?|kill)(?:e|es|ed|s|ing)?\b.*\b(?:work[- ]?around|hack|kludge|quirk)",
+    re.IGNORECASE,
+)
+
 _HOTFIX_RE = re.compile(
     r"\b(?:hot[- ]?fix(?:es|ed)?|emergency\s+(?:fix|patch)|urgent\s+fix|"
     r"critical\s+fix|roll[- ]?back|incident|outage)\b",
@@ -343,6 +348,10 @@ def classify_commit_message(subject: str, body: str = "") -> SignalClassificatio
         for signal, score in _keyword_scores(body_keywords).items()
         if signal not in subject_scores
     }
+
+    if _WORKAROUND_REMOVED_RE.search(subject):
+        subject_scores.pop("workaround", None)
+        body_scores.pop("workaround", None)
 
     # An issue number is a link, not evidence. Squash merges put one on every commit.
     issue_refs = extract_issue_refs(f"{subject}\n{body}")

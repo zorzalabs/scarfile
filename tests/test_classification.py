@@ -32,7 +32,7 @@ def test_precision_and_recall_on_real_commits() -> None:
 
     wrong = [commit["subject"] for commit in found if not commit["scar"]]
     missed = [commit["subject"] for commit in labelled if commit not in found]
-    assert len(correct) / len(found) >= 0.82, wrong
+    assert len(correct) / len(found) >= 0.87, wrong
     assert len(correct) / len(labelled) >= 0.91, missed
 
 
@@ -126,3 +126,11 @@ def test_pinned_dependency_keeps_the_reason_from_its_body() -> None:
 )
 def test_fix_as_part_of_a_name_is_not_a_bugfix(subject: str) -> None:
     assert classify_commit_message(subject).matched_signals == ()
+
+
+def test_removing_a_workaround_is_not_a_workaround() -> None:
+    removed = classify_commit_message("Remove the CRLF hack", "This hack is no longer needed.")
+    replaced = classify_commit_message("fix: drop the hack that broke CRLF files")
+
+    assert removed.matched_signals == ()
+    assert replaced.matched_signals == ("regression", "bugfix")
