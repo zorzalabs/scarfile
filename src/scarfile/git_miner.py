@@ -26,6 +26,9 @@ SIGNAL_PRIORITY: tuple[str, ...] = (
     "bugfix",
 )
 
+# How much less a keyword counts when only the commit body has it.
+BODY_ONLY_PENALTY = 0.25
+
 # Patterns for high-signal commit classification.
 _EXPLICIT_REVERT_SUBJECT_RE = re.compile(r"^\s*revert\b(?:\s*[\"'`:]|$)", re.IGNORECASE)
 _EXPLICIT_REVERT_BODY_RE = re.compile(r"\bthis\s+reverts\s+commit\s+[0-9a-f]{7,40}\b", re.IGNORECASE)
@@ -296,38 +299,50 @@ def extract_issue_refs(text: str) -> tuple[str, ...]:
     return tuple(seen)
 
 
+def _keyword_scores(text: str) -> dict[str, float]:
+    """Score the signals whose keywords appear in `text`."""
+    scores: dict[str, float] = {}
+    if _REGRESSION_RE.search(text):
+        scores["regression"] = 0.90
+    if _RACE_RE.search(text):
+        scores["race_condition"] = 0.90
+    if _WORKAROUND_RE.search(text):
+        scores["workaround"] = 0.85
+    if _HOTFIX_RE.search(text):
+        scores["hotfix"] = 0.88
+    if _BUGFIX_RE.search(text):
+        scores["bugfix"] = 0.75
+    return scores
+
+
 def classify_commit_message(subject: str, body: str = "") -> SignalClassification:
     """Classify a commit's subject and body into fragility/regression signals."""
-    full_text = f"{subject}\n{body}".strip()
-    scores: dict[str, float] = {}
-
-    if _EXPLICIT_REVERT_SUBJECT_RE.search(subject) or _EXPLICIT_REVERT_BODY_RE.search(body):
-        scores["revert"] = 0.95
-    elif _GENERAL_REVERT_RE.search(subject):
-        scores["revert"] = 0.85
-
-    if _REGRESSION_RE.search(full_text):
-        scores["regression"] = 0.90
-
-    if _RACE_RE.search(full_text):
-        scores["race_condition"] = 0.90
-
-    if _WORKAROUND_RE.search(full_text):
-        scores["workaround"] = 0.85
-
-    if _HOTFIX_RE.search(full_text):
-        scores["hotfix"] = 0.88
-
+    subject_scores = _keyword_scores(subject)
     if _CONVENTIONAL_FIX_RE.search(subject):
-        scores["bugfix"] = 0.80
-    elif _BUGFIX_RE.search(full_text):
-        scores["bugfix"] = 0.75
+        subject_scores["bugfix"] = 0.80
+    # Git writes "This reverts commit ..." itself, so it is as good as a subject.
+    if _EXPLICIT_REVERT_SUBJECT_RE.search(subject) or _EXPLICIT_REVERT_BODY_RE.search(body):
+        subject_scores["revert"] = 0.95
+    elif _GENERAL_REVERT_RE.search(subject):
+        subject_scores["revert"] = 0.85
+
+    body_scores = {
+        signal: score - BODY_ONLY_PENALTY
+        for signal, score in _keyword_scores(body).items()
+        if signal not in subject_scores
+    }
 
     # An issue number is a link, not evidence. Squash merges put one on every commit.
-    issue_refs = extract_issue_refs(full_text)
+    issue_refs = extract_issue_refs(f"{subject}\n{body}")
 
-    ordered_signals = tuple(sig for sig in SIGNAL_PRIORITY if sig in scores)
-    if not ordered_signals:
+    # A body often mentions problems the commit isn't about, so the subject decides first.
+    matched_signals = tuple(
+        signal
+        for scores in (subject_scores, body_scores)
+        for signal in SIGNAL_PRIORITY
+        if signal in scores
+    )
+    if not matched_signals:
         return SignalClassification(
             primary_signal=None,
             confidence=0.0,
@@ -335,14 +350,13 @@ def classify_commit_message(subject: str, body: str = "") -> SignalClassificatio
             issue_refs=issue_refs,
         )
 
-    primary = ordered_signals[0]
-    base_confidence = scores[primary]
-    boost = 0.04 * (len(ordered_signals) - 1)
-    confidence = min(0.99, round(base_confidence + boost, 2))
+    primary = matched_signals[0]
+    base_confidence = (subject_scores or body_scores)[primary]
+    boost = 0.04 * max(0, len(subject_scores) - 1)
     return SignalClassification(
         primary_signal=primary,
-        confidence=confidence,
-        matched_signals=ordered_signals,
+        confidence=min(0.99, round(base_confidence + boost, 2)),
+        matched_signals=matched_signals,
         issue_refs=issue_refs,
     )
 

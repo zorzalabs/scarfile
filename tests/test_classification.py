@@ -58,3 +58,30 @@ def test_issue_number_does_not_raise_confidence() -> None:
     assert numbered.confidence == plain.confidence
     assert numbered.matched_signals == ("bugfix",)
     assert numbered.issue_refs == ("#42",)
+
+
+def test_keyword_only_in_the_body_scores_lower() -> None:
+    in_subject = classify_commit_message("Resolve deadlock in the worker pool")
+    in_body = classify_commit_message("Rework the worker pool", "The old one could deadlock.")
+
+    assert in_subject.primary_signal == in_body.primary_signal == "race_condition"
+    assert in_body.confidence < in_subject.confidence
+
+
+def test_subject_decides_the_signal_before_the_body() -> None:
+    classification = classify_commit_message(
+        "fix: reject blank tokens", "Not related to the race condition in the pool."
+    )
+
+    assert classification.primary_signal == "bugfix"
+    assert classification.confidence == 0.80
+    assert classification.matched_signals == ("bugfix", "race_condition")
+
+
+def test_revert_named_only_in_the_body_keeps_its_score() -> None:
+    classification = classify_commit_message(
+        "Go back to the old cache", "This reverts commit 0aaf232b1c."
+    )
+
+    assert classification.primary_signal == "revert"
+    assert classification.confidence == 0.95
