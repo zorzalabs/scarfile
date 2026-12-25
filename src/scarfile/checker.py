@@ -22,6 +22,7 @@ from scarfile.store import (
     PinnedRule,
     RuleStore,
     ScarStore,
+    is_index_outdated,
 )
 
 
@@ -61,6 +62,7 @@ class CheckResult:
     db_path: Path
     db_exists: bool
     rules_exists: bool
+    db_outdated: bool = False
 
     @property
     def has_warnings(self) -> bool:
@@ -107,6 +109,7 @@ def check_repository(
 
     db_exists = resolved_db.exists()
     rules_exists = resolved_rules.exists()
+    db_outdated = is_index_outdated(resolved_db)
 
     diff_text = get_working_tree_diff(repo_root, staged=staged)
     file_hunks = parse_multi_file_diff(diff_text)
@@ -119,6 +122,7 @@ def check_repository(
             db_path=resolved_db,
             db_exists=db_exists,
             rules_exists=rules_exists,
+            db_outdated=db_outdated,
         )
 
     all_rules: list[PinnedRule] = RuleStore(resolved_rules).load() if rules_exists else []
@@ -230,4 +234,5 @@ def check_repository(
         db_path=resolved_db,
         db_exists=db_exists,
         rules_exists=rules_exists,
+        db_outdated=db_outdated,
     )

@@ -86,6 +86,17 @@ def _print_error(message: object) -> None:
     err_console.print(Text.assemble(("Error:", "bold red"), f" {message}"))
 
 
+def _print_outdated_index() -> None:
+    err_console.print(
+        Text.assemble(
+            ("Outdated index:", "bold yellow"),
+            " it was made by another version of scarfile. Run ",
+            ("scarfile scan", "bold"),
+            " to rebuild it.",
+        )
+    )
+
+
 def _facts(rows: dict[str, object]) -> Text:
     """Format labelled values for a panel, with the values aligned and printed as they are."""
     width = max(len(label) for label in rows) + 2
@@ -432,6 +443,9 @@ def check(
             )
         )
 
+    if result.db_outdated:
+        _print_outdated_index()
+
     scope_label = "staged diff" if staged else "working-tree diff"
     if not result.targets:
         console.print(f"[green]No modified files in {scope_label}.[/green]")
@@ -559,6 +573,9 @@ def explain(
             )
         )
         raise typer.Exit(code=1)
+
+    if is_index_outdated(db_path):
+        _print_outdated_index()
 
     raw_file = file
     symbol_filter = symbol

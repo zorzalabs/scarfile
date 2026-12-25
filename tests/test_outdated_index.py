@@ -77,3 +77,29 @@ def test_scan_rebuilds_an_outdated_index(repo: Path) -> None:
     assert "rebuilt" not in second.output
     with ScarStore(repo / DEFAULT_DB_RELATIVE_PATH) as store:
         assert store.get_stats().signal_counts == {"bugfix": 1}
+
+
+def test_check_asks_for_a_new_scan(repo: Path) -> None:
+    (repo / "app.py").write_text("x = 3\n", encoding="utf-8")
+    command = ["check", "--strict", "--repo", str(repo)]
+
+    before = CliRunner().invoke(app, command)
+    CliRunner().invoke(app, ["scan", str(repo)])
+    after = CliRunner().invoke(app, command)
+
+    # The old scars still count, so the exit code stays the same.
+    assert before.exit_code == after.exit_code == 1
+    assert "scarfile scan" in before.stderr
+    assert after.stderr == ""
+
+
+def test_explain_asks_for_a_new_scan(repo: Path) -> None:
+    command = ["explain", "app.py", "--repo", str(repo)]
+
+    before = CliRunner().invoke(app, command)
+    CliRunner().invoke(app, ["scan", str(repo)])
+    after = CliRunner().invoke(app, command)
+
+    assert before.exit_code == after.exit_code == 0
+    assert "scarfile scan" in before.stderr
+    assert after.stderr == ""
