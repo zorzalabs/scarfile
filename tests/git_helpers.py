@@ -51,12 +51,25 @@ def commit_file(
     body: str | None = None,
 ) -> str:
     """Write one file, commit it, and return the commit hash."""
-    target = repo / rel_path
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(content, encoding="utf-8")
-    git(repo, "add", rel_path)
+    return commit_files(repo, {rel_path: content}, message, body=body)
+
+
+def commit_files(
+    repo: Path,
+    files: dict[str, str],
+    message: str,
+    *,
+    body: str | None = None,
+    env_extra: dict[str, str] | None = None,
+) -> str:
+    """Write several files, commit them together, and return the commit hash."""
+    for rel_path, content in files.items():
+        target = repo / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+    git(repo, "add", "--force", "--", *files)
     cmd = ["commit", "-m", message]
     if body:
         cmd.extend(["-m", body])
-    git(repo, *cmd)
+    git(repo, *cmd, env_extra=env_extra)
     return git(repo, "rev-parse", "HEAD")
