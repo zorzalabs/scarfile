@@ -158,3 +158,16 @@ def test_ignore_file_can_bring_back_files_skipped_by_default(tmp_path: Path) -> 
 
     assert CliRunner().invoke(app, ["scan", str(repo)]).exit_code == 0
     assert _files_with_scars(repo) == set(FIXED_FILES)
+
+
+def test_exclude_option_adds_to_the_ignore_file(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path / "repo")
+    files = {"src/app.py": "a = 1\n", "examples/a.py": "a = 1\n", "tests/a.py": "a = 1\n"}
+    commit_files(repo, files, "fix: handle empty value")
+    (repo / IGNORE_RELATIVE_PATH).parent.mkdir()
+    (repo / IGNORE_RELATIVE_PATH).write_text("examples/", encoding="utf-8")
+
+    result = CliRunner().invoke(app, ["scan", str(repo), "--exclude", "tests/"])
+
+    assert result.exit_code == 0, result.output
+    assert _files_with_scars(repo) == {"src/app.py"}

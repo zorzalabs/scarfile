@@ -175,6 +175,16 @@ def scan(
             help="Minimum fix/regression commits on a file to flag a hotspot.",
         ),
     ] = 3,
+    exclude: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--exclude",
+            "-x",
+            metavar="PATTERN",
+            help="Skip files matching a gitignore-style pattern, on top of .scarfile/ignore. "
+            "Can be repeated.",
+        ),
+    ] = None,
     reset: Annotated[
         bool,
         typer.Option(
@@ -190,7 +200,7 @@ def scan(
             max_commits=max_commits,
             hotspot_threshold=hotspot_threshold,
             symbol_resolver=_resolve_diff_symbols,
-            ignore=IgnoreRules.load(resolve_repo_root(repo)),
+            ignore=IgnoreRules.load(resolve_repo_root(repo), exclude or ()),
         )
     except GitMinerError as exc:
         _print_error(exc)
