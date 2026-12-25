@@ -118,3 +118,11 @@ def test_pinned_dependency_keeps_the_reason_from_its_body() -> None:
     )
 
     assert classification.primary_signal == "regression"
+
+
+@pytest.mark.parametrize(
+    "subject",
+    ["ripgrep: add --fixed-strings flag", "Use fixed-size buffers", "Merge branch 'fix-header'"],
+)
+def test_fix_as_part_of_a_name_is_not_a_bugfix(subject: str) -> None:
+    assert classify_commit_message(subject).matched_signals == ()

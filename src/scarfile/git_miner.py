@@ -59,7 +59,7 @@ _HOTFIX_RE = re.compile(
 
 _CONVENTIONAL_FIX_RE = re.compile(r"^\s*fix(?:\([^)]+\))?!?:", re.IGNORECASE)
 _BUGFIX_RE = re.compile(
-    r"\b(?:fix(?:es|ed|ing)?|bug(?:fix|s)?|crash(?:es|ed|ing)?|panic(?:s|ked)?|"
+    r"\b(?:(?<!-)fix(?:es|ed|ing)?(?!-\w)|bug(?:fix|s)?|crash(?:es|ed|ing)?|panic(?:s|ked)?|"
     r"memory\s+leak|segfault|null\s+pointer|off[- ]by[- ]one|edge[- ]?case|"
     r"corrupt(?:ion|ed)?)\b",
     re.IGNORECASE,
