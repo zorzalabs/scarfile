@@ -78,7 +78,11 @@ _HOUSEKEEPING_PREFIX_RE = re.compile(
 )
 
 # Lightweight noise-filter patterns for pure typo, formatting, and docs-only commits.
-_NOISE_PREFIX_RE = re.compile(r"^\s*(?:docs|style)(?:\([^)]+\))?!?:", re.IGNORECASE)
+_NOISE_PREFIX_RE = re.compile(
+    r"^\s*(?:(?:docs?|readme|style)(?:\([^)]+\))?"
+    r"|\w+\((?:comments?|docs?|docstrings?|readme(?:\.md)?|typos?)\))!?:",
+    re.IGNORECASE,
+)
 _NOISE_SUBJECT_RE = re.compile(
     r"\b(?:typos?|spell(?:ing|check)?|misspell(?:ed|ing)?|grammar|"
     r"format(?:ting|ted)|reformat(?:ting|ted)?|auto[- ]?format|code\s+format|"

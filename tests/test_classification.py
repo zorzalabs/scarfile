@@ -185,3 +185,13 @@ def test_fixing_a_typo_is_not_a_scar_whatever_the_body_mentions() -> None:
 )
 def test_fixing_code_that_mentions_text_is_still_a_scar(subject: str) -> None:
     assert _is_scar_in_code(subject)
+
+
+@pytest.mark.parametrize("prefix", ["doc", "docs(api)", "readme", "fix(docs)", "chore(readme.md)"])
+def test_docs_type_or_scope_is_not_a_scar(prefix: str) -> None:
+    assert not _is_scar_in_code(f"{prefix}: fix newline escape")
+    assert _is_scar_in_code(f'{prefix}: Revert "new layout"')
+
+
+def test_other_scopes_are_still_scars() -> None:
+    assert _is_scar_in_code("fix(docserver): escape newlines")
