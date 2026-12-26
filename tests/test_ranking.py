@@ -1,0 +1,86 @@
+"""The order scars are shown in."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from scarfile.ranking import RankedScar, rank_scars
+from scarfile.store import InvariantDetail, InvariantRecord
+
+NOW = datetime(2026, 12, 26, tzinfo=UTC)
+
+
+def scar(
+    name: str,
+    *,
+    signal: str = "bugfix",
+    days_old: float = 0,
+    confidence: float = 0.8,
+    file_path: str = "app.py",
+    symbol: str = "",
+    date: str | None = None,
+) -> InvariantDetail:
+    """Build a scar whose commit hash is `name`."""
+    if date is None:
+        date = (NOW - timedelta(days=days_old)).isoformat()
+    return InvariantDetail(
+        invariant=InvariantRecord(
+            file_path=file_path,
+            commit_hash=name,
+            signal_type=signal,
+            confidence=confidence,
+            summary=name,
+            symbol_id=f"{file_path}::{symbol}" if symbol else "",
+            created_at=date,
+        ),
+        commit_subject=name,
+        author_name="Test Author",
+        authored_at=date,
+    )
+
+
+def names(ranked: list[RankedScar]) -> list[str]:
+    return [item.detail.invariant.commit_hash for item in ranked]
+
+
+def test_a_serious_scar_ranks_above_a_plain_bugfix() -> None:
+    ranked = rank_scars([scar("fix"), scar("workaround", signal="workaround"),
+                         scar("revert", signal="revert")], now=NOW)
+
+    assert names(ranked) == ["revert", "workaround", "fix"]
+
+
+def test_last_weeks_fix_ranks_above_a_revert_from_five_years_ago() -> None:
+    old_revert = scar("old", signal="revert", days_old=5 * 365, confidence=0.95)
+
+    assert names(rank_scars([old_revert, scar("new", days_old=7)], now=NOW)) == ["new", "old"]
+
+
+def test_last_years_revert_ranks_above_last_weeks_fix() -> None:
+    revert = scar("revert", signal="revert", days_old=365, confidence=0.95)
+
+    assert names(rank_scars([scar("fix", days_old=7), revert], now=NOW)) == ["revert", "fix"]
+
+
+def test_a_scar_counts_half_after_one_half_life() -> None:
+    today, year_old = rank_scars([scar("a"), scar("b", days_old=365)], now=NOW)
+    assert year_old.score.total == pytest.approx(today.score.total / 2)
+
+    _, month_old = rank_scars([scar("a"), scar("b", days_old=30)], now=NOW, half_life_days=30)
+    assert month_old.score.recency == pytest.approx(0.5)
+
+
+def test_a_date_in_the_future_counts_as_today() -> None:
+    future, today = rank_scars([scar("today"), scar("future", days_old=-900)], now=NOW)
+
+    assert names([future, today]) == ["future", "today"]
+    assert future.score.total == today.score.total
+
+
+@pytest.mark.parametrize("date", ["", "not a date"])
+def test_a_scar_without_a_usable_date_comes_last(date: str) -> None:
+    broken = scar("broken", signal="revert", date=date)
+
+    assert names(rank_scars([broken, scar("old", days_old=9000)], now=NOW)) == ["old", "broken"]
