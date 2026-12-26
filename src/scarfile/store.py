@@ -187,6 +187,8 @@ class InvariantDetail:
     commit_subject: str
     author_name: str
     authored_at: str
+    # How many symbols and files got a scar from the same commit.
+    commit_spread: int = 1
 
 
 @dataclass(frozen=True)
@@ -508,7 +510,11 @@ class ScarStore:
         sql = """
             SELECT i.id, i.symbol_id, i.file_path, i.commit_hash,
                    i.signal_type, i.confidence, i.summary, i.created_at,
-                   c.subject AS commit_subject, c.author_name, c.authored_at
+                   c.subject AS commit_subject, c.author_name, c.authored_at,
+                   (
+                       SELECT COUNT(*) FROM invariants AS same
+                       WHERE same.commit_hash = i.commit_hash AND same.signal_type != 'hotspot'
+                   ) AS commit_spread
             FROM invariants AS i
             JOIN commits AS c ON c.commit_hash = i.commit_hash
             WHERE i.file_path = ?
@@ -533,7 +539,11 @@ class ScarStore:
             """
             SELECT i.id, i.symbol_id, i.file_path, i.commit_hash,
                    i.signal_type, i.confidence, i.summary, i.created_at,
-                   c.subject AS commit_subject, c.author_name, c.authored_at
+                   c.subject AS commit_subject, c.author_name, c.authored_at,
+                   (
+                       SELECT COUNT(*) FROM invariants AS same
+                       WHERE same.commit_hash = i.commit_hash AND same.signal_type != 'hotspot'
+                   ) AS commit_spread
             FROM invariants AS i
             JOIN commits AS c ON c.commit_hash = i.commit_hash
             ORDER BY i.id
@@ -558,7 +568,11 @@ class ScarStore:
         sql = """
             SELECT i.id, i.symbol_id, i.file_path, i.commit_hash,
                    i.signal_type, i.confidence, i.summary, i.created_at,
-                   c.subject AS commit_subject, c.author_name, c.authored_at
+                   c.subject AS commit_subject, c.author_name, c.authored_at,
+                   (
+                       SELECT COUNT(*) FROM invariants AS same
+                       WHERE same.commit_hash = i.commit_hash AND same.signal_type != 'hotspot'
+                   ) AS commit_spread
             FROM invariants_fts
             JOIN invariants AS i ON i.id = invariants_fts.rowid
             JOIN commits AS c ON c.commit_hash = i.commit_hash
@@ -641,4 +655,5 @@ class ScarStore:
             commit_subject=row["commit_subject"],
             author_name=row["author_name"],
             authored_at=row["authored_at"],
+            commit_spread=int(row["commit_spread"]),
         )

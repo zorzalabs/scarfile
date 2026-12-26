@@ -29,6 +29,7 @@ def scar(
     file_path: str = "app.py",
     symbol: str = "",
     date: str | None = None,
+    spread: int = 1,
 ) -> InvariantDetail:
     """Build a scar whose commit hash is `name`."""
     if date is None:
@@ -46,6 +47,7 @@ def scar(
         commit_subject=name,
         author_name="Test Author",
         authored_at=date,
+        commit_spread=spread,
     )
 
 
@@ -154,6 +156,14 @@ def test_a_support_file_ranks_below_the_code(path: str) -> None:
     assert names(rank_scars([support, scar("code", days_old=300)], now=NOW)) == ["code", "support"]
 
 
+def test_a_commit_that_sweeps_the_codebase_ranks_below_a_focused_one() -> None:
+    sweep, small = scar("sweep", spread=221), scar("small", spread=5, days_old=300)
+    ranked = rank_scars([sweep, small], now=NOW)
+
+    assert names(ranked) == ["small", "sweep"]
+    assert ranked[0].score.focus == 1.0
+
+
 def random_scars(rng: random.Random) -> list[InvariantDetail]:
     return [
         scar(
@@ -163,6 +173,7 @@ def random_scars(rng: random.Random) -> list[InvariantDetail]:
             confidence=rng.choice([0.5, 0.75, 0.8, 0.95]),
             file_path=rng.choice(["app.py", "db.py", "tests/test_app.py"]),
             symbol=rng.choice(["", "load", "save"]),
+            spread=rng.choice([1, 4, 20, 300]),
         )
         for number in range(rng.randint(2, 25))
     ]

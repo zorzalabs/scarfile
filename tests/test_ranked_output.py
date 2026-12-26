@@ -15,6 +15,7 @@ from scarfile.mcp_server import (
     check_symbol_invariants,
     search_repo_scars,
 )
+from scarfile.store import DEFAULT_DB_RELATIVE_PATH, ScarStore
 
 SOURCE = """def load(name):
     return name
@@ -101,3 +102,21 @@ def test_diff_with_a_leading_dot_in_its_paths_still_finds_scars(repo: Path) -> N
     diff = git(repo, "diff").replace("/app.py", "/./app.py") + "\n"
 
     assert check_diff_risk(diff, repo_path=str(repo))["warning_count"] == 2
+
+
+def test_the_index_knows_how_many_places_a_commit_changed(tmp_path: Path) -> None:
+    path = init_repo(tmp_path / "wide")
+    commit_days_ago(path, {"app.py": SOURCE, "b.txt": "1"}, "feat: add app", 2)
+    changed = SOURCE.replace("return name", "return str(name)")
+    commit_days_ago(path, {"app.py": changed, "b.txt": "2"}, "fix: accept numbers", 1)
+    CliRunner().invoke(app, ["scan", str(path)])
+
+    with ScarStore(path / DEFAULT_DB_RELATIVE_PATH) as store:
+        found = [
+            *store.get_invariants_for_file("app.py"),
+            *store.search_invariants("numbers"),
+            *store.get_all_invariants(),
+        ]
+
+    assert len(found) == 8
+    assert {detail.commit_spread for detail in found} == {3}

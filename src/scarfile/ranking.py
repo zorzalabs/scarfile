@@ -39,6 +39,9 @@ _SEVERITY_WEIGHT: dict[str, float] = {"critical": 1.0, "high": 1.0, "medium": 0.
 # Tests, docs and CI get fixed along with the code, but breaking them doesn't break it for users.
 SUPPORT_FILE_WEIGHT = 0.25
 
+# A commit that changes more places than this says less about each of them.
+FOCUSED_COMMIT_SPREAD = 5
+
 _TEST_DIRECTORIES: frozenset[str] = frozenset(
     {"__tests__", "spec", "specs", "test", "testdata", "tests"}
 )
@@ -71,11 +74,17 @@ class Score:
     recency: float
     repeats: float = 1.0
     location: float = 1.0
+    focus: float = 1.0
 
     @property
     def total(self) -> float:
         """Return the score scars are ordered by."""
-        return self.severity * self.confidence * self.recency * self.repeats * self.location
+        return self.weight * self.recency
+
+    @property
+    def weight(self) -> float:
+        """Return the score without the scar's age."""
+        return self.severity * self.confidence * self.repeats * self.location * self.focus
 
 
 @dataclass(frozen=True)
@@ -144,6 +153,11 @@ def is_support_file(file_path: str) -> bool:
     )
 
 
+def _focus(commit_spread: int) -> float:
+    """Return 1.0 for a commit about a few places, and less for one that sweeps the codebase."""
+    return math.sqrt(min(1.0, FOCUSED_COMMIT_SPREAD / max(1, commit_spread)))
+
+
 def _parse_date(value: str) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(value)
@@ -196,10 +210,9 @@ def _log_score(score: Score, date: datetime | None, now: datetime, half_life_day
     It uses the date where the score uses the age. With the age, rounding could swap two equally
     important scars from one day to the next, and very old ones would all score zero.
     """
-    weight = score.severity * score.confidence * score.repeats * score.location
-    if date is None or weight <= 0:
+    if date is None or score.weight <= 0:
         return float("-inf")
-    return round(math.log2(weight) + min(date, now).timestamp() / 86400 / half_life_days, 9)
+    return round(math.log2(score.weight) + min(date, now).timestamp() / 86400 / half_life_days, 9)
 
 
 def _position(scar: RankedScar, now: datetime, half_life_days: float) -> tuple[object, ...]:
@@ -241,6 +254,7 @@ def rank_scars(
                 location=SUPPORT_FILE_WEIGHT
                 if is_support_file(detail.invariant.file_path)
                 else 1.0,
+                focus=1.0 if detail.invariant.signal_type == "hotspot" else _focus(detail.commit_spread),
             ),
         )
         for detail in details
