@@ -24,6 +24,7 @@ from scarfile.ignore import IgnoreRules
 from scarfile.ranking import (
     DEFAULT_HALF_LIFE_DAYS,
     FragileSpot,
+    RankedScar,
     is_since,
     rank_scars,
     rank_spots,
@@ -56,6 +57,12 @@ HalfLifeOption = Annotated[
         help="After this many days, a scar counts half as much for the order. "
         "Raise it to give old scars more weight.",
     ),
+]
+
+
+ScoresOption = Annotated[
+    bool,
+    typer.Option("--scores", help="Show the scores that decide the order."),
 ]
 
 
@@ -193,20 +200,27 @@ def _build_pinned_rules_table(title: str, pinned_rules: list[PinnedRule]) -> Tab
     return table
 
 
-def _build_spots_table(title: str, spots: list[FragileSpot]) -> Table:
+def _build_spots_table(
+    title: str, spots: list[FragileSpot], *, scores: bool = False
+) -> Table:
     table = Table(title=title, show_header=True, header_style="bold", show_lines=True)
     table.add_column("Where", style="magenta", overflow="fold")
     table.add_column("What happened")
     table.add_column("Last", style="dim", no_wrap=True)
     table.add_column("Look at first")
+    if scores:
+        table.add_column("Score", justify="right", no_wrap=True)
     for spot in spots:
         worst = spot.scars[0].detail
-        table.add_row(
+        row = [
             Text(spot.name),
             Text(spot.reason),
             Text(spot.last_date),
             Text(f"{worst.invariant.commit_hash[:8]} {worst.commit_subject}"),
-        )
+        ]
+        if scores:
+            row.append(Text(f"{spot.score:.3f}"))
+        table.add_row(*row)
     return table
 
 
@@ -408,6 +422,7 @@ def top(
         ),
     ] = None,
     half_life: HalfLifeOption = DEFAULT_HALF_LIFE_DAYS,
+    scores: ScoresOption = False,
 ) -> None:
     """List the functions and files that broke most, and most recently."""
     try:
@@ -442,7 +457,8 @@ def top(
         console.print("[green]No scars found.[/green]")
         return
     shown = spots[:limit]
-    console.print(_build_spots_table(f"Most Fragile ({len(shown)} of {len(spots)})", shown))
+    title = f"Most Fragile ({len(shown)} of {len(spots)})"
+    console.print(_build_spots_table(title, shown, scores=scores))
 
 
 @app.command()
@@ -685,6 +701,7 @@ def explain(
         typer.Option("--query", "-q", help="Filter invariants with an FTS5 search query."),
     ] = None,
     half_life: HalfLifeOption = DEFAULT_HALF_LIFE_DAYS,
+    scores: ScoresOption = False,
 ) -> None:
     """Display mined fragility invariants and pinned rules for a file or symbol."""
     repo_root: Path | None = None
@@ -719,7 +736,7 @@ def explain(
     target_file = _resolve_target_file(raw_file, repo_root)
     display_target = f"{target_file}::{symbol_filter}" if symbol_filter else target_file
 
-    details = []
+    ranked: list[RankedScar] = []
     if db_path.exists():
         with ScarStore(db_path) as store:
             file_details = store.get_invariants_for_file(target_file)
@@ -732,8 +749,8 @@ def explain(
                     query, file_path=target_file, limit=len(file_details)
                 )
                 shown_ids &= {detail.invariant.id for detail in found}
-            details = [
-                scar.detail
+            ranked = [
+                scar
                 for scar in rank_scars(file_details, half_life_days=half_life)
                 if scar.detail.invariant.id in shown_ids
             ]
@@ -754,7 +771,7 @@ def explain(
                 or q_lower in r.file_path.lower()
             ]
 
-    if not details and not pinned_rules:
+    if not ranked and not pinned_rules:
         console.print(
             Text.assemble(("No scars recorded for", "green"), " ", (display_target, "bold"), ".")
         )
@@ -768,10 +785,10 @@ def explain(
             )
         )
 
-    if details:
-        has_symbols = any(detail.invariant.symbol_id for detail in details)
+    if ranked:
+        has_symbols = any(scar.detail.invariant.symbol_id for scar in ranked)
         table = Table(
-            title=Text(f"Scars for {display_target} ({len(details)})"),
+            title=Text(f"Scars for {display_target} ({len(ranked)})"),
             show_header=True,
             header_style="bold",
             show_lines=True,
@@ -783,8 +800,11 @@ def explain(
         if has_symbols:
             table.add_column("Symbol", style="magenta", overflow="fold")
         table.add_column("Summary")
+        if scores:
+            table.add_column("Score")
 
-        for detail in details:
+        for scar in ranked:
+            detail = scar.detail
             inv = detail.invariant
             short_hash = inv.commit_hash[:8]
             short_date = detail.authored_at[:10] if detail.authored_at else ""
@@ -797,6 +817,8 @@ def explain(
             if has_symbols:
                 row.append(Text(inv.symbol_id or "-"))
             row.append(Text(inv.summary))
+            if scores:
+                row.append(Text(scar.score.breakdown))
             table.add_row(*row)
 
         console.print(table)

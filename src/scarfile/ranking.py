@@ -86,6 +86,20 @@ class Score:
         """Return the score without the scar's age."""
         return self.severity * self.confidence * self.repeats * self.location * self.focus
 
+    @property
+    def breakdown(self) -> str:
+        """Show how the total comes about, without the factors that change nothing."""
+        factors = {
+            "severity": self.severity,
+            "confidence": self.confidence,
+            "age": self.recency,
+            "repeats": self.repeats,
+            "support file": self.location,
+            "wide commit": self.focus,
+        }
+        parts = [f"{name} {value:.2f}" for name, value in factors.items() if value != 1.0]
+        return f"{self.total:.3f} = " + " × ".join(parts or ["1.00"])
+
 
 @dataclass(frozen=True)
 class RankedScar:

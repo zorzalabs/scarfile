@@ -160,3 +160,14 @@ def test_scan_takes_a_half_life(repo: Path) -> None:
     symbols = output.split("Most Fragile Symbols")[1]
 
     assert symbols.index("::load") < symbols.index("::save")
+
+
+def test_scores_are_shown_on_request(repo: Path) -> None:
+    def run(*command: str) -> str:
+        env = {"COLUMNS": "200"}
+        return CliRunner().invoke(app, [*command, "--repo", str(repo)], env=env).output
+
+    assert "severity 0.30 × confidence 0.80" in run("explain", "app.py", "--scores")
+    assert "severity" not in run("explain", "app.py")
+    assert "0.23" in run("top", "--scores")
+    assert "Score" not in run("top")

@@ -164,6 +164,17 @@ def test_a_commit_that_sweeps_the_codebase_ranks_below_a_focused_one() -> None:
     assert ranked[0].score.focus == 1.0
 
 
+def test_breakdown_names_the_factors_that_matter() -> None:
+    plain, wide = rank_scars(
+        [scar("plain"), scar("wide", file_path="docs/a.md", spread=20, days_old=365)], now=NOW
+    )
+
+    assert plain.score.breakdown == "0.240 = severity 0.30 × confidence 0.80"
+    assert wide.score.breakdown == (
+        "0.015 = severity 0.30 × confidence 0.80 × age 0.50 × support file 0.25 × wide commit 0.50"
+    )
+
+
 def random_scars(rng: random.Random) -> list[InvariantDetail]:
     return [
         scar(
