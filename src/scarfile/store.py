@@ -527,6 +527,20 @@ class ScarStore:
             ]
         return details
 
+    def get_all_invariants(self) -> list[InvariantDetail]:
+        """Return every invariant in the index."""
+        rows = self._conn.execute(
+            """
+            SELECT i.id, i.symbol_id, i.file_path, i.commit_hash,
+                   i.signal_type, i.confidence, i.summary, i.created_at,
+                   c.subject AS commit_subject, c.author_name, c.authored_at
+            FROM invariants AS i
+            JOIN commits AS c ON c.commit_hash = i.commit_hash
+            ORDER BY i.id
+            """
+        ).fetchall()
+        return [self._row_to_detail(row) for row in rows]
+
     def search_invariants(
         self,
         query: str,

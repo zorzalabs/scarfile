@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from scarfile.ranking import RankedScar, is_test_file, rank_scars
+from scarfile.ranking import RankedScar, is_test_file, rank_scars, rank_spots
 from scarfile.store import InvariantDetail, InvariantRecord
 
 NOW = datetime(2026, 12, 26, tzinfo=UTC)
@@ -174,3 +174,47 @@ def test_newer_never_ranks_below_older_when_all_else_is_equal(seed: int, half_li
     order = names(rank_scars([*scars, newer], now=NOW, half_life_days=half_life))
 
     assert order.index("newer") < order.index(older.invariant.commit_hash)
+
+
+def test_the_function_that_breaks_most_is_the_most_fragile_spot() -> None:
+    save = [scar(f"save{number}", symbol="save", days_old=10 * number) for number in range(4)]
+    spots = rank_spots([scar("load", symbol="load"), *save, scar("file")], now=NOW)
+
+    assert [spot.name for spot in spots] == ["app.py::save", "app.py", "app.py::load"]
+    assert spots[0].score > spots[1].score
+
+
+def test_a_commit_counts_once_per_file() -> None:
+    wide = [scar("wide", symbol=name) for name in ("a", "b", "c")]
+    twice = [scar("one", file_path="db.py"), scar("two", file_path="db.py")]
+    hotspot = scar("wide", signal="hotspot")
+
+    spots = rank_spots([*wide, *twice, hotspot], by_file=True, now=NOW)
+
+    assert [(spot.name, len(spot.scars)) for spot in spots] == [("db.py", 2), ("app.py", 1)]
+
+
+def test_a_spot_says_what_happened_and_when_last() -> None:
+    scars = [
+        scar("a", days_old=5),
+        scar("b", signal="revert", days_old=90),
+        scar("c", signal="race_condition", days_old=40),
+        scar("d", days_old=70),
+    ]
+    (spot,) = rank_spots(scars, now=NOW)
+
+    assert spot.reason == "1 race condition, 1 revert, 2 bugfixes"
+    assert spot.latest.commit_subject == "a"
+
+
+@pytest.mark.parametrize("by_file", [False, True])
+@pytest.mark.parametrize("seed", range(50))
+def test_order_of_spots_is_stable(seed: int, by_file: bool) -> None:
+    rng = random.Random(seed)
+    scars = random_scars(rng)
+    expected = [spot.name for spot in rank_spots(scars, by_file=by_file, now=NOW)]
+
+    rng.shuffle(scars)
+
+    for later in (NOW, NOW + timedelta(days=200), NOW + timedelta(days=90_000)):
+        assert [spot.name for spot in rank_spots(scars, by_file=by_file, now=later)] == expected

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import math
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
 
@@ -69,6 +69,40 @@ class RankedScar:
 
     detail: InvariantDetail
     score: Score
+
+
+@dataclass(frozen=True)
+class FragileSpot:
+    """A symbol or file with its scars, most important first and one per commit."""
+
+    file_path: str
+    symbol_id: str
+    score: float
+    scars: tuple[RankedScar, ...]
+
+    @property
+    def name(self) -> str:
+        """Return the symbol ID, or the file path for a file."""
+        return self.symbol_id or self.file_path
+
+    @property
+    def latest(self) -> InvariantDetail:
+        """Return the newest scar."""
+        oldest = datetime.min.replace(tzinfo=UTC)
+        return max(
+            (scar.detail for scar in self.scars),
+            key=lambda detail: _parse_date(detail.authored_at) or oldest,
+        )
+
+    @property
+    def reason(self) -> str:
+        """Say in one line what happened here, such as "2 reverts, 1 bugfix"."""
+        counts = Counter(scar.detail.invariant.signal_type for scar in self.scars)
+        parts = []
+        for signal in sorted(counts, key=lambda name: (-_SEVERITY_WEIGHT[severity_of(name)], name)):
+            plural = "" if counts[signal] == 1 else "es" if signal.endswith("fix") else "s"
+            parts.append(f"{counts[signal]} {signal.replace('_', ' ')}{plural}")
+        return ", ".join(parts)
 
 
 def severity_of(signal_type: str) -> str:
@@ -184,3 +218,52 @@ def rank_scars(
         for detail in details
     ]
     return sorted(ranked, key=lambda scar: _position(scar, now, half_life_days))
+
+
+def rank_spots(
+    details: Sequence[InvariantDetail],
+    *,
+    by_file: bool = False,
+    now: datetime | None = None,
+    half_life_days: float = DEFAULT_HALF_LIFE_DAYS,
+) -> list[FragileSpot]:
+    """Order the places that broke from most to least fragile, by the sum of their scars.
+
+    A place is a symbol, or a file for scars without a symbol. With `by_file`, it's always the file.
+    """
+    now = now or datetime.now(UTC)
+    # One commit can leave several scars in a file, but it's still one fix.
+    spots: dict[tuple[str, str], dict[str, RankedScar]] = defaultdict(dict)
+    for scar in rank_scars(details, now=now, half_life_days=half_life_days):
+        inv = scar.detail.invariant
+        if inv.signal_type == "hotspot":
+            continue  # It sums up commits that are counted already.
+        key = (inv.file_path, "" if by_file else inv.symbol_id)
+        # The sum grows with every fix, so repeats must not raise it a second time.
+        single = replace(scar, score=replace(scar.score, repeats=1.0))
+        spots[key].setdefault(inv.commit_hash, single)
+
+    def position(spot: FragileSpot) -> tuple[object, ...]:
+        logs = [
+            _log_score(scar.score, _parse_date(scar.detail.authored_at), now, half_life_days)
+            for scar in spot.scars
+        ]
+        highest = max(logs)
+        if math.isinf(highest):
+            total = highest
+        else:
+            total = round(highest + math.log2(sum(2.0 ** (log - highest) for log in logs)), 9)
+        return -total, spot.file_path, spot.symbol_id
+
+    return sorted(
+        (
+            FragileSpot(
+                file_path=file_path,
+                symbol_id=symbol_id,
+                score=sum(scar.score.total for scar in scars.values()),
+                scars=tuple(scars.values()),
+            )
+            for (file_path, symbol_id), scars in spots.items()
+        ),
+        key=position,
+    )
