@@ -51,3 +51,24 @@ def test_explain_shows_the_most_important_scar_first(repo: Path, options: list[s
 
     recent_fix, old_revert = positions(result.output)
     assert recent_fix < old_revert
+
+
+def test_check_shows_the_most_important_scar_first(repo: Path) -> None:
+    result = CliRunner().invoke(app, ["check", "--repo", str(repo)])
+
+    recent_fix, old_revert = positions(result.output)
+    assert recent_fix < old_revert
+
+
+def test_check_orders_scars_across_files_after_pinned_rules(repo: Path) -> None:
+    first, second = "def a():\n    return 1\n", "def a():\n    return 2\n"
+    commit_days_ago(repo, {"zoo.py": first}, "feat: add zoo", 3)
+    commit_days_ago(repo, {"zoo.py": second}, 'Revert "drop the zoo"', 2)
+    CliRunner().invoke(app, ["scan", str(repo)])
+    CliRunner().invoke(app, ["pin", "zoo.py", "Feed the animals", "--repo", str(repo)])
+    (repo / "zoo.py").write_text(first, encoding="utf-8")
+
+    output = CliRunner().invoke(app, ["check", "--repo", str(repo)]).output
+
+    order = [output.index(text) for text in ("Feed the", "drop the zoo", "ignore case")]
+    assert order == sorted(order)

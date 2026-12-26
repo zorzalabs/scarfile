@@ -16,9 +16,11 @@ from scarfile.git_miner import (
     get_working_tree_diff,
     resolve_repo_root,
 )
+from scarfile.ranking import rank_scars
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
     DEFAULT_RULES_RELATIVE_PATH,
+    InvariantDetail,
     PinnedRule,
     RuleStore,
     ScarStore,
@@ -132,6 +134,9 @@ def check_repository(
 
     targets: list[FileCheckTarget] = []
     warnings: list[CheckWarning] = []
+    details: list[InvariantDetail] = []
+    # Symbols whose scars apply to this change, for each file.
+    matching_symbols: dict[str, set[str]] = {}
 
     store: ScarStore | None = ScarStore(resolved_db) if db_exists else None
     try:
@@ -157,8 +162,9 @@ def check_repository(
             match_symbol_set: set[str] = set(touched_symbol_ids)
             for sym_id in touched_symbol_ids:
                 match_symbol_set.update(ancestor_symbol_ids(sym_id))
+            matching_symbols[file_path] = match_symbol_set
 
-            # 1. Match pinned rules (highest priority).
+            # Pinned rules come before anything from git history.
             for rule in rules_by_file.get(file_path, []):
                 if not rule.symbol_id:
                     warnings.append(
@@ -189,42 +195,29 @@ def check_repository(
                         )
                     )
 
-            # 2. Match mined invariants from SQLite store.
             if store is not None:
-                details = store.get_invariants_for_file(file_path)
-                for detail in details:
-                    inv = detail.invariant
-                    if not inv.symbol_id:
-                        warnings.append(
-                            CheckWarning(
-                                kind="invariant",
-                                file_path=file_path,
-                                symbol_id="",
-                                matched_via=file_path,
-                                signal_type=inv.signal_type,
-                                confidence=inv.confidence,
-                                message=inv.summary,
-                                commit_hash=inv.commit_hash,
-                                authored_at=detail.authored_at,
-                            )
-                        )
-                    elif inv.symbol_id in match_symbol_set:
-                        warnings.append(
-                            CheckWarning(
-                                kind="invariant",
-                                file_path=file_path,
-                                symbol_id=inv.symbol_id,
-                                matched_via=inv.symbol_id,
-                                signal_type=inv.signal_type,
-                                confidence=inv.confidence,
-                                message=inv.summary,
-                                commit_hash=inv.commit_hash,
-                                authored_at=detail.authored_at,
-                            )
-                        )
+                details.extend(store.get_invariants_for_file(file_path))
     finally:
         if store is not None:
             store.close()
+
+    for scar in rank_scars(details):
+        inv = scar.detail.invariant
+        if inv.symbol_id and inv.symbol_id not in matching_symbols[inv.file_path]:
+            continue
+        warnings.append(
+            CheckWarning(
+                kind="invariant",
+                file_path=inv.file_path,
+                symbol_id=inv.symbol_id,
+                matched_via=inv.symbol_id or inv.file_path,
+                signal_type=inv.signal_type,
+                confidence=inv.confidence,
+                message=inv.summary,
+                commit_hash=inv.commit_hash,
+                authored_at=scar.detail.authored_at,
+            )
+        )
 
     return CheckResult(
         repo_root=repo_root,
