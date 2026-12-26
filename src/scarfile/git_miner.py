@@ -87,6 +87,22 @@ _NOISE_SUBJECT_RE = re.compile(
     r"import\s+sort(?:ing)?|sort\s+imports|docstrings?|comments?\s+only)\b",
     re.IGNORECASE,
 )
+# "Fix example", "fixed a comment", "fix wrong name in the config docs". The text has to be the whole
+# object of the fix: "fix docs build" and "fix comment parser" are about code.
+_TEXT_FIX_RE = re.compile(
+    r"\b(?:fix(?:es|ed|ing)?|correct(?:s|ed)?|update)\s+"
+    r"(?:"
+    r"(?:(?!in\b|of\b|for\b|when\b)[^\s:,;]+\s+){0,2}"
+    r"(?:typos?|comments?|examples?(?:\s+code)?|docstrings?|doc\s+strings?|readme(?:\.md)?|"
+    r"(?:docs?|documentation)(?:\s+(?:bug|error|fix|issue|mistake|oversight)s?)?)"
+    r"|[^:,;]+\s+in\s+(?:[^\s,;]+\s+){0,2}"
+    r"(?:comment|(?:code|doc)\s+comments|docstrings?|doc\s+strings?|readme(?:\.md)?|"
+    r"docs?|documentation)"
+    r")"
+    r"(?=\s*(?:$|[.:(]|(?:about|for|in|of|on)\b))"
+    r"|\b(?:typo|comment|docs?|documentation|docstring)\s+fix(?:es)?\b",
+    re.IGNORECASE,
+)
 _REAL_BUG_GUARD_RE = re.compile(
     r"\b(?:crash(?:es|ed|ing)?|panic(?:s|ked)?|memory\s+leak|segfault|"
     r"null\s+pointer|off[- ]by[- ]one|edge[- ]?case|corrupt(?:ion|ed)?|"
@@ -406,6 +422,14 @@ def is_noise_commit(
         return True
 
     if _NOISE_PREFIX_RE.search(subject) and classification.primary_signal != "revert":
+        return True
+
+    # "Fix broken example" reads as a regression, so this comes before the severity check.
+    if (
+        classification.primary_signal in ("bugfix", "regression")
+        and _TEXT_FIX_RE.search(subject)
+        and not _REAL_BUG_GUARD_RE.search(subject)
+    ):
         return True
 
     if classification.primary_signal in _HIGH_SEVERITY_SIGNALS:

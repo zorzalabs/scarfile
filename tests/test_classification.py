@@ -32,7 +32,7 @@ def test_precision_and_recall_on_real_commits() -> None:
 
     wrong = [commit["subject"] for commit in found if not commit["scar"]]
     missed = [commit["subject"] for commit in labelled if commit not in found]
-    assert len(correct) / len(found) >= 0.87, wrong
+    assert len(correct) / len(found) >= 0.89, wrong
     assert len(correct) / len(labelled) >= 0.91, missed
 
 
@@ -134,3 +134,54 @@ def test_removing_a_workaround_is_not_a_workaround() -> None:
 
     assert removed.matched_signals == ()
     assert replaced.matched_signals == ("regression", "bugfix")
+
+
+def _is_scar_in_code(subject: str, body: str = "") -> bool:
+    return _is_scar({"subject": subject, "body": body, "files": ["src/app.py"]})
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        "fix example",
+        "fix comment",
+        "Fixes example code",
+        "fix: update autotls example. (#965)",
+        "Fixed a comment",
+        "fix comment in `mode.go` (#2129)",
+        "chore: fix some function names in comment (#4131)",
+        "Fix a syntax error in a code comment (#3201)",
+        "Fixed documentation error",
+        "Small doc fix on Context's ClientIP() method. (#3180)",
+        "Fixed error in errorhandler doc string. (#2014)",
+        "helpers.py: Fix docs of url_for(..., _external=True)",
+        "Fix broken func directives in docstrings",
+        "printer: fix a few issues in the hyperlink docs",
+        'chore: fix "a I/O" -> "an I/O" in Sink::Error docs (#3552)',
+    ],
+)
+def test_fixing_text_is_not_a_scar(subject: str) -> None:
+    assert not _is_scar_in_code(subject)
+
+
+def test_fixing_a_typo_is_not_a_scar_whatever_the_body_mentions() -> None:
+    assert not _is_scar_in_code("Fix typo in docs", "Also explain when the exception is raised.")
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        "fix docs build",
+        "fix comment parser",
+        "Fix parsing of comments",
+        "fix: keep comments in the config file",
+        "Fix pagination in comments",
+        "fix js example test",
+        "Fix crash in the example server",
+        "Fix comment and release the lock twice",
+        "fix: don't report ignored broken symlinks when following links (#2552)",
+        'Revert "Fix comment"',
+    ],
+)
+def test_fixing_code_that_mentions_text_is_still_a_scar(subject: str) -> None:
+    assert _is_scar_in_code(subject)
