@@ -162,6 +162,12 @@ def _parse_date(value: str) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
+def is_since(detail: InvariantDetail, start: datetime) -> bool:
+    """Return True if a scar's commit was written at `start` or later."""
+    date = _parse_date(detail.authored_at)
+    return date is not None and date >= start
+
+
 def _recency(date: datetime | None, now: datetime, half_life_days: float) -> float:
     if date is None:
         return 0.0

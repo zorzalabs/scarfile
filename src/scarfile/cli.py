@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import io
+import re
 import sys
+from datetime import UTC, datetime, timedelta
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
 from pathlib import Path
@@ -19,7 +21,7 @@ from scarfile.ast_anchor import map_diff_to_symbols
 from scarfile.checker import check_repository
 from scarfile.git_miner import GitMinerError, mine_repository, resolve_repo_root
 from scarfile.ignore import IgnoreRules
-from scarfile.ranking import FragileSpot, rank_scars, rank_spots
+from scarfile.ranking import FragileSpot, is_since, rank_scars, rank_spots
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
     DEFAULT_RULES_RELATIVE_PATH,
@@ -87,6 +89,17 @@ SIGNAL_STYLES: dict[str, str] = {
 def _print_error(message: object) -> None:
     # Text keeps square brackets and emoji codes as they are. A plain string would be read as markup.
     err_console.print(Text.assemble(("Error:", "bold red"), f" {message}"))
+
+
+def _print_missing_index(db_path: Path) -> None:
+    err_console.print(
+        Text.assemble(
+            ("Database not found:", "bold red"),
+            f" {db_path}\nRun ",
+            ("scarfile scan", "bold"),
+            " first to index git history.",
+        )
+    )
 
 
 def _print_outdated_index() -> None:
@@ -326,6 +339,89 @@ def scan(
     symbols = [spot for spot in rank_spots(all_scars) if spot.symbol_id]
     if symbols:
         console.print(_build_spots_table("Most Fragile Symbols", symbols[:TOP_SPOTS_IN_SCAN]))
+
+
+_AGE_RE = re.compile(r"(\d{1,5})([dwmy])", re.IGNORECASE)
+_DAYS_PER_UNIT: dict[str, int] = {"d": 1, "w": 7, "m": 30, "y": 365}
+
+
+def _parse_since(value: str) -> datetime:
+    """Read a date such as 2026-01-31, or an age such as 90d, 12w, 6m or 2y."""
+    try:
+        if match := _AGE_RE.fullmatch(value.strip()):
+            days = int(match[1]) * _DAYS_PER_UNIT[match[2].lower()]
+            return datetime.now(UTC) - timedelta(days=days)
+        return datetime.strptime(value.strip(), "%Y-%m-%d").replace(tzinfo=UTC)
+    except (ValueError, OverflowError) as exc:
+        raise typer.BadParameter("use a date like 2026-01-31, or an age like 90d, 6m or 2y") from exc
+
+
+@app.command()
+def top(
+    limit: Annotated[
+        int,
+        typer.Option("--limit", "-l", min=1, help="How many places to list."),
+    ] = 10,
+    path: Annotated[
+        str | None,
+        typer.Option("--path", "-p", help="Only list places in this file or directory."),
+    ] = None,
+    since: Annotated[
+        datetime | None,
+        typer.Option(
+            "--since",
+            parser=_parse_since,
+            metavar="DATE|AGE",
+            help="Only count scars since a date (2026-01-31) or an age (90d, 12w, 6m, 2y).",
+        ),
+    ] = None,
+    repo: Annotated[
+        Path,
+        typer.Option("--repo", "-r", help="Path to the git repository."),
+    ] = Path("."),
+    db: Annotated[
+        Path | None,
+        typer.Option(
+            "--db",
+            "-d",
+            help="SQLite database path (defaults to <repo>/.scarfile/scarfile.db).",
+        ),
+    ] = None,
+) -> None:
+    """List the functions and files that broke most, and most recently."""
+    try:
+        repo_root = resolve_repo_root(repo)
+    except GitMinerError as exc:
+        _print_error(exc)
+        raise typer.Exit(code=1) from exc
+
+    db_path = db.expanduser().resolve() if db is not None else repo_root / DEFAULT_DB_RELATIVE_PATH
+    if not db_path.exists():
+        _print_missing_index(db_path)
+        raise typer.Exit(code=1)
+    if is_index_outdated(db_path):
+        _print_outdated_index()
+
+    with ScarStore(db_path) as store:
+        details = store.get_all_invariants()
+    if path is not None:
+        target = _resolve_target_file(path, repo_root).rstrip("/")
+        if target not in ("", "."):
+            details = [
+                detail
+                for detail in details
+                if detail.invariant.file_path == target
+                or detail.invariant.file_path.startswith(f"{target}/")
+            ]
+    if since is not None:
+        details = [detail for detail in details if is_since(detail, since)]
+
+    spots = rank_spots(details)
+    if not spots:
+        console.print("[green]No scars found.[/green]")
+        return
+    shown = spots[:limit]
+    console.print(_build_spots_table(f"Most Fragile ({len(shown)} of {len(spots)})", shown))
 
 
 @app.command()
@@ -584,14 +680,7 @@ def explain(
     has_rules_file = rules_path is not None and rules_path.exists()
 
     if not db_path.exists() and not has_rules_file:
-        err_console.print(
-            Text.assemble(
-                ("Database not found:", "bold red"),
-                f" {db_path}\nRun ",
-                ("scarfile scan", "bold"),
-                " first to index git history.",
-            )
-        )
+        _print_missing_index(db_path)
         raise typer.Exit(code=1)
 
     if is_index_outdated(db_path):
