@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import random
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -130,3 +132,45 @@ def test_a_test_file_ranks_below_the_code() -> None:
     in_test = scar("test", file_path="tests/test_app.py")
 
     assert names(rank_scars([in_test, scar("code", days_old=300)], now=NOW)) == ["code", "test"]
+
+
+def random_scars(rng: random.Random) -> list[InvariantDetail]:
+    return [
+        scar(
+            f"{number:03}",
+            signal=rng.choice(["revert", "regression", "hotfix", "workaround", "bugfix", "hotspot"]),
+            days_old=rng.choice([0, 1, 30, 365, 4000, 20000]),
+            confidence=rng.choice([0.5, 0.75, 0.8, 0.95]),
+            file_path=rng.choice(["app.py", "db.py", "tests/test_app.py"]),
+            symbol=rng.choice(["", "load", "save"]),
+        )
+        for number in range(rng.randint(2, 25))
+    ]
+
+
+@pytest.mark.parametrize("seed", range(50))
+def test_order_does_not_depend_on_the_input_order_or_on_the_day(seed: int) -> None:
+    rng = random.Random(seed)
+    scars = random_scars(rng)
+    expected = names(rank_scars(scars, now=NOW))
+
+    rng.shuffle(scars)
+
+    assert names(rank_scars(scars, now=NOW)) == expected
+    assert names(rank_scars(scars, now=NOW + timedelta(days=200))) == expected
+
+
+@pytest.mark.parametrize("half_life", [1, 365, 10_000])
+@pytest.mark.parametrize("seed", range(50))
+def test_newer_never_ranks_below_older_when_all_else_is_equal(seed: int, half_life: float) -> None:
+    rng = random.Random(seed)
+    scars = random_scars(rng)
+    older = rng.choice(scars)
+    date = (datetime.fromisoformat(older.authored_at) + timedelta(days=rng.randint(1, 9))).isoformat()
+    newer = replace(
+        older, invariant=replace(older.invariant, commit_hash="newer"), authored_at=date
+    )
+
+    order = names(rank_scars([*scars, newer], now=NOW, half_life_days=half_life))
+
+    assert order.index("newer") < order.index(older.invariant.commit_hash)
