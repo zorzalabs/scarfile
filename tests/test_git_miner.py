@@ -9,7 +9,7 @@ import pytest
 from git_helpers import commit_file, git, init_repo
 from typer.testing import CliRunner
 
-from scarfile.cli import app
+from scarfile.cli import _resolve_diff_symbols, app
 from scarfile.git_miner import GitMinerError, mine_repository
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
@@ -339,3 +339,22 @@ def test_cli_scan_and_explain_end_to_end(tmp_path: Path) -> None:
     empty_scan = runner.invoke(app, ["scan", str(empty_repo)])
     assert empty_scan.exit_code == 0, empty_scan.output
     assert "no commits yet" in empty_scan.output.lower()
+
+
+def test_repeated_fixes_of_one_function_make_it_a_hotspot(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path / "symbol_hotspot")
+    source = "def load():\n    return {}\n\n\ndef save():\n    return {}\n"
+    commit_file(repo, "app.py", source.format(0, 0), "feat: add app")
+    commit_file(repo, "app.py", source.format(1, 0), "fix: load the right row")
+    for number in (1, 2, 3):
+        commit_file(repo, "app.py", source.format(1, number), f"fix: save attempt {number}")
+
+    result = mine_repository(repo, hotspot_threshold=3, symbol_resolver=_resolve_diff_symbols)
+
+    hotspots = {inv.symbol_id: inv for inv in result.invariants if inv.signal_type == "hotspot"}
+    assert set(hotspots) == {"", "app.py::save"}
+    assert hotspots["app.py::save"].summary == (
+        "Repeated-fix hotspot: 3 fix/regression commits touched app.py::save "
+        "(latest: fix: save attempt 3)"
+    )
+    assert "4 fix/regression commits touched app.py " in hotspots[""].summary

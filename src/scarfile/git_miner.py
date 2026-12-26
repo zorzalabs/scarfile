@@ -642,7 +642,8 @@ def mine_repository(
     skipped_commits: Counter[str] = Counter()
     skipped_paths: dict[str, str] = {}
     rename_map: dict[str, str] = {}
-    hotspot_commits_by_file: dict[str, list[MinedCommit]] = defaultdict(list)
+    # File path and symbol ID (empty for the file as a whole) to its commits, newest first.
+    hotspot_commits: dict[tuple[str, str], list[MinedCommit]] = defaultdict(list)
 
     for chunk in raw_output.split(RECORD_SEP):
         if not chunk:
@@ -749,10 +750,11 @@ def mine_repository(
                     )
                 )
 
-            hotspot_commits_by_file[file_path].append(mined_commit)
+            for spot in ("", *resolved_symbols):
+                hotspot_commits[file_path, spot].append(mined_commit)
 
     if hotspot_threshold > 0:
-        for file_path, fix_commits in sorted(hotspot_commits_by_file.items()):
+        for (file_path, symbol_id), fix_commits in sorted(hotspot_commits.items()):
             if len(fix_commits) >= hotspot_threshold:
                 latest = fix_commits[0]
                 confidence = min(
@@ -767,10 +769,10 @@ def mine_repository(
                         confidence=confidence,
                         summary=(
                             f"Repeated-fix hotspot: {len(fix_commits)} fix/regression commits "
-                            f"touched {file_path} (latest: {latest.subject})"
+                            f"touched {symbol_id or file_path} (latest: {latest.subject})"
                         ),
                         created_at=latest.authored_at,
-                        symbol_id="",
+                        symbol_id=symbol_id,
                     )
                 )
 

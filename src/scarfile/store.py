@@ -16,7 +16,7 @@ DEFAULT_DB_RELATIVE_PATH = Path(".scarfile") / "scarfile.db"
 DEFAULT_RULES_RELATIVE_PATH = Path(".scarfile") / "rules.json"
 
 # Raise this whenever a scan would record something different for the same history.
-INDEX_VERSION = 2
+INDEX_VERSION = 3
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS commits (

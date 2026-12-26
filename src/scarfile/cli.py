@@ -188,7 +188,7 @@ def scan(
         typer.Option(
             "--hotspot-threshold",
             min=2,
-            help="Minimum fix/regression commits on a file to flag a hotspot.",
+            help="Minimum fix/regression commits on a file or symbol to flag a hotspot.",
         ),
     ] = 3,
     exclude: Annotated[
