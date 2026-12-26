@@ -133,7 +133,7 @@ FIXED_FILES = {
 
 def _files_with_scars(repo: Path) -> set[str]:
     with ScarStore(repo / DEFAULT_DB_RELATIVE_PATH) as store:
-        return {name for name, _ in store.get_stats().top_files}
+        return {detail.invariant.file_path for detail in store.get_all_invariants()}
 
 
 def test_scan_leaves_out_ignored_files(tmp_path: Path) -> None:

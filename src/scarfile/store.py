@@ -199,7 +199,6 @@ class StoreStats:
     invariant_count: int
     file_count: int
     signal_counts: dict[str, int]
-    top_files: list[tuple[str, int]]
 
 
 @dataclass(frozen=True)
@@ -602,7 +601,7 @@ class ScarStore:
             ]
         return details
 
-    def get_stats(self, *, top_files_limit: int = 10) -> StoreStats:
+    def get_stats(self) -> StoreStats:
         """Compute summary statistics for the database."""
         commit_count = int(self._conn.execute("SELECT COUNT(*) FROM commits").fetchone()[0])
         invariant_count = int(
@@ -620,23 +619,11 @@ class ScarStore:
             """
         ).fetchall()
         signal_counts = {row["signal_type"]: int(row["cnt"]) for row in signal_rows}
-        file_rows = self._conn.execute(
-            """
-            SELECT file_path, COUNT(*) AS cnt
-            FROM invariants
-            GROUP BY file_path
-            ORDER BY cnt DESC, file_path ASC
-            LIMIT ?
-            """,
-            (top_files_limit,),
-        ).fetchall()
-        top_files = [(row["file_path"], int(row["cnt"])) for row in file_rows]
         return StoreStats(
             commit_count=commit_count,
             invariant_count=invariant_count,
             file_count=file_count,
             signal_counts=signal_counts,
-            top_files=top_files,
         )
 
     @staticmethod

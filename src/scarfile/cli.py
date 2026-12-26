@@ -19,7 +19,7 @@ from scarfile.ast_anchor import map_diff_to_symbols
 from scarfile.checker import check_repository
 from scarfile.git_miner import GitMinerError, mine_repository, resolve_repo_root
 from scarfile.ignore import IgnoreRules
-from scarfile.ranking import rank_scars
+from scarfile.ranking import FragileSpot, rank_scars, rank_spots
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
     DEFAULT_RULES_RELATIVE_PATH,
@@ -66,6 +66,8 @@ def _root(
 
 console = Console()
 err_console = Console(stderr=True)
+
+TOP_SPOTS_IN_SCAN = 5
 
 EXIT_WARNINGS_FOUND = 1
 EXIT_NO_INDEX = 3  # 2 is what Typer uses for wrong arguments.
@@ -156,6 +158,23 @@ def _build_pinned_rules_table(title: str, pinned_rules: list[PinnedRule]) -> Tab
             Text(rule_item.symbol_id or rule_item.file_path),
             Text(short_date),
             Text(rule_item.rule),
+        )
+    return table
+
+
+def _build_spots_table(title: str, spots: list[FragileSpot]) -> Table:
+    table = Table(title=title, show_header=True, header_style="bold", show_lines=True)
+    table.add_column("Where", style="magenta", overflow="fold")
+    table.add_column("What happened")
+    table.add_column("Last", style="dim", no_wrap=True)
+    table.add_column("Look at first")
+    for spot in spots:
+        worst = spot.scars[0].detail
+        table.add_row(
+            Text(spot.name),
+            Text(spot.reason),
+            Text(spot.last_date),
+            Text(f"{worst.invariant.commit_hash[:8]} {worst.commit_subject}"),
         )
     return table
 
@@ -262,7 +281,8 @@ def scan(
         # A newer version may anchor or classify the same commit differently.
         store.delete_invariants_for_commits(commit.commit_hash for commit in commit_records)
         store.upsert_invariants(invariant_records)
-        stats = store.get_stats(top_files_limit=5)
+        stats = store.get_stats()
+        all_scars = store.get_all_invariants()
 
     anchored_count = sum(1 for inv in result.invariants if inv.symbol_id)
     rows: dict[str, object] = {
@@ -300,13 +320,12 @@ def scan(
             signal_table.add_row(_format_signal(signal_type), str(count))
         console.print(signal_table)
 
-    if stats.top_files:
-        files_table = Table(title="Most Fragile Files", show_header=True, header_style="bold")
-        files_table.add_column("File")
-        files_table.add_column("Invariants", justify="right")
-        for file_path, count in stats.top_files:
-            files_table.add_row(Text(file_path), str(count))
-        console.print(files_table)
+    files = rank_spots(all_scars, by_file=True)
+    if files:
+        console.print(_build_spots_table("Most Fragile Files", files[:TOP_SPOTS_IN_SCAN]))
+    symbols = [spot for spot in rank_spots(all_scars) if spot.symbol_id]
+    if symbols:
+        console.print(_build_spots_table("Most Fragile Symbols", symbols[:TOP_SPOTS_IN_SCAN]))
 
 
 @app.command()

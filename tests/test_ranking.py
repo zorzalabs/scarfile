@@ -235,7 +235,7 @@ def test_a_spot_says_what_happened_and_when_last() -> None:
     (spot,) = rank_spots(scars, now=NOW)
 
     assert spot.reason == "1 race condition, 1 revert, 2 bugfixes"
-    assert spot.latest.commit_subject == "a"
+    assert spot.last_date == "2026-12-21"
 
 
 @pytest.mark.parametrize("by_file", [False, True])

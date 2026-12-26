@@ -120,3 +120,22 @@ def test_the_index_knows_how_many_places_a_commit_changed(tmp_path: Path) -> Non
 
     assert len(found) == 8
     assert {detail.commit_spread for detail in found} == {3}
+
+
+def test_scan_lists_the_most_fragile_files_and_symbols(repo: Path) -> None:
+    output = CliRunner().invoke(app, ["scan", str(repo)]).output
+    files, symbols = output.split("Most Fragile Symbols")
+
+    assert "1 revert, 1 bugfix" in files.split("Most Fragile Files")[1]
+    assert symbols.index("::save") < symbols.index("::load")
+
+
+def test_scan_shows_no_symbols_table_without_symbols(tmp_path: Path) -> None:
+    path = init_repo(tmp_path / "plain")
+    commit_days_ago(path, {"data.txt": "1"}, "feat: add data", 2)
+    commit_days_ago(path, {"data.cfg": "1"}, "fix: add missing config", 1)
+
+    output = CliRunner().invoke(app, ["scan", str(path)]).output
+
+    assert "Most Fragile Files" in output
+    assert "Most Fragile Symbols" not in output

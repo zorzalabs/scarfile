@@ -110,13 +110,9 @@ class FragileSpot:
         return self.symbol_id or self.file_path
 
     @property
-    def latest(self) -> InvariantDetail:
-        """Return the newest scar."""
-        oldest = datetime.min.replace(tzinfo=UTC)
-        return max(
-            (scar.detail for scar in self.scars),
-            key=lambda detail: _parse_date(detail.authored_at) or oldest,
-        )
+    def last_date(self) -> str:
+        """Return the date of the newest scar, as YYYY-MM-DD."""
+        return max(scar.detail.authored_at[:10] for scar in self.scars)
 
     @property
     def reason(self) -> str:
