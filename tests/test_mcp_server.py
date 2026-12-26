@@ -17,7 +17,8 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 from typer.testing import CliRunner
 
 from scarfile.cli import app
-from scarfile.mcp_server import SEVERITY_RANK, mcp
+from scarfile.mcp_server import mcp
+from scarfile.ranking import SEVERITY_RANK
 
 
 def _scarfile_cmd() -> tuple[str, list[str]]:

@@ -23,6 +23,7 @@ from scarfile.ast_anchor import (
 )
 from scarfile.diff_text import header_path, split_lines
 from scarfile.git_miner import GitMinerError, resolve_repo_root
+from scarfile.ranking import SEVERITY_RANK, severity_of
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
     DEFAULT_RULES_RELATIVE_PATH,
@@ -44,25 +45,6 @@ _READ_ONLY_ANNOTATIONS = ToolAnnotations(
     idempotent_hint=True,
     open_world_hint=False,
 )
-
-SIGNAL_SEVERITY: dict[str, str] = {
-    "pinned": "critical",
-    "revert": "high",
-    "regression": "high",
-    "race_condition": "high",
-    "hotfix": "medium",
-    "workaround": "medium",
-    "hotspot": "medium",
-    "bugfix": "low",
-}
-
-SEVERITY_RANK: dict[str, int] = {
-    "critical": 4,
-    "high": 3,
-    "medium": 2,
-    "low": 1,
-    "none": 0,
-}
 
 _UNSCANNED_HINT = (
     "Repository has not been scanned yet (.scarfile/scarfile.db not found). "
@@ -113,10 +95,6 @@ def _configure_stderr_logging() -> None:
         handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
         root.addHandler(handler)
     root.setLevel(logging.WARNING)
-
-
-def _severity_for_signal(signal_type: str) -> str:
-    return SIGNAL_SEVERITY.get(signal_type, "low")
 
 
 def _resolve_repo_context(repo_path: str) -> _RepoContext:
@@ -173,7 +151,7 @@ def _serialize_rule(rule: PinnedRule) -> dict[str, Any]:
         "file_path": rule.file_path,
         "symbol_id": rule.symbol_id,
         "signal_type": "pinned",
-        "severity": _severity_for_signal("pinned"),
+        "severity": severity_of("pinned"),
         "confidence": 1.0,
         "rule": rule.rule,
         "created_at": rule.created_at,
@@ -187,7 +165,7 @@ def _serialize_invariant(detail: InvariantDetail) -> dict[str, Any]:
         "file_path": inv.file_path,
         "symbol_id": inv.symbol_id,
         "signal_type": inv.signal_type,
-        "severity": _severity_for_signal(inv.signal_type),
+        "severity": severity_of(inv.signal_type),
         "confidence": inv.confidence,
         "summary": inv.summary,
         "commit_hash": inv.commit_hash,
@@ -467,7 +445,7 @@ def check_diff_risk(
                     warnings.append(
                         {
                             "kind": "pinned_rule",
-                            "severity": _severity_for_signal("pinned"),
+                            "severity": severity_of("pinned"),
                             "signal_type": "pinned",
                             "confidence": 1.0,
                             "file_path": file_path,
@@ -492,7 +470,7 @@ def check_diff_risk(
                         warnings.append(
                             {
                                 "kind": "invariant",
-                                "severity": _severity_for_signal(inv.signal_type),
+                                "severity": severity_of(inv.signal_type),
                                 "signal_type": inv.signal_type,
                                 "confidence": inv.confidence,
                                 "file_path": file_path,
