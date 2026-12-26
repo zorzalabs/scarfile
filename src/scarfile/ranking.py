@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -40,11 +42,12 @@ class Score:
     severity: float
     confidence: float
     recency: float
+    repeats: float = 1.0
 
     @property
     def total(self) -> float:
         """Return the score scars are ordered by."""
-        return self.severity * self.confidence * self.recency
+        return self.severity * self.confidence * self.recency * self.repeats
 
 
 @dataclass(frozen=True)
@@ -76,6 +79,36 @@ def _recency(date: datetime | None, now: datetime, half_life_days: float) -> flo
     return 0.5 ** (age_days / half_life_days)
 
 
+def _spot(detail: InvariantDetail) -> tuple[str, str]:
+    """Return the place a scar belongs to: its symbol, or the file if it has none."""
+    return detail.invariant.file_path, detail.invariant.symbol_id
+
+
+class _RepeatCounter:
+    """Count how often each symbol was fixed, and how often a fix to it was reverted."""
+
+    def __init__(self, details: Sequence[InvariantDetail]) -> None:
+        self._commits: dict[tuple[str, str], set[str]] = defaultdict(set)
+        self._reverts: dict[tuple[str, str], set[str]] = defaultdict(set)
+        for detail in details:
+            inv = detail.invariant
+            if inv.signal_type == "hotspot":
+                continue
+            self._commits[_spot(detail)].add(inv.commit_hash)
+            if inv.signal_type == "revert":
+                self._reverts[_spot(detail)].add(inv.commit_hash)
+
+    def factor(self, detail: InvariantDetail) -> float:
+        """Return 1.0 for a place that broke once, 1.25 for twice, 1.5 for four times."""
+        if detail.invariant.signal_type == "hotspot":
+            return 1.0  # Its confidence already comes from the number of commits.
+        own = {detail.invariant.commit_hash}
+        others = len(self._commits[_spot(detail)] - own)
+        # A revert means an attempt went wrong, so it counts twice.
+        other_reverts = len(self._reverts[_spot(detail)] - own)
+        return 1.0 + 0.25 * math.log2(1 + others + other_reverts)
+
+
 def _position(scar: RankedScar) -> tuple[object, ...]:
     """Sort key: highest score first, then newest, then anything that never changes between runs."""
     detail = scar.detail
@@ -98,8 +131,13 @@ def rank_scars(
     now: datetime | None = None,
     half_life_days: float = DEFAULT_HALF_LIFE_DAYS,
 ) -> list[RankedScar]:
-    """Order scars from most to least important."""
+    """Order scars from most to least important.
+
+    Pass every scar of a file and filter afterwards. Repeated fixes raise the score, so a filtered
+    list could come out in another order.
+    """
     now = now or datetime.now(UTC)
+    repeats = _RepeatCounter(details)
     ranked = [
         RankedScar(
             detail,
@@ -107,6 +145,7 @@ def rank_scars(
                 severity=_SEVERITY_WEIGHT[severity_of(detail.invariant.signal_type)],
                 confidence=detail.invariant.confidence,
                 recency=_recency(_parse_date(detail.authored_at), now, half_life_days),
+                repeats=repeats.factor(detail),
             ),
         )
         for detail in details

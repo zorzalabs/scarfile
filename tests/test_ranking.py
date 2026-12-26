@@ -84,3 +84,27 @@ def test_a_scar_without_a_usable_date_comes_last(date: str) -> None:
     broken = scar("broken", signal="revert", date=date)
 
     assert names(rank_scars([broken, scar("old", days_old=9000)], now=NOW)) == ["old", "broken"]
+
+
+def test_a_symbol_that_broke_twice_ranks_above_one_that_broke_once() -> None:
+    once = scar("once", symbol="load")
+    twice = [scar("first", symbol="save", days_old=20), scar("second", symbol="save", days_old=10)]
+
+    assert names(rank_scars([once, *twice], now=NOW)) == ["second", "first", "once"]
+
+
+def test_a_revert_of_the_same_symbol_counts_more_than_another_fix() -> None:
+    fixes = [scar("a", symbol="load"), scar("b", symbol="load")]
+    reverted = [scar("c", symbol="save"), scar("d", symbol="save", signal="revert")]
+    scores = {
+        item.detail.commit_subject: item.score.repeats
+        for item in rank_scars([*fixes, *reverted], now=NOW)
+    }
+
+    assert scores["c"] > scores["a"] == 1.25
+
+
+def test_one_commit_listed_twice_is_not_a_repeat() -> None:
+    ranked = rank_scars([scar("a", symbol="load"), scar("a", symbol="load", signal="hotspot")], now=NOW)
+
+    assert {item.score.repeats for item in ranked} == {1.0}
