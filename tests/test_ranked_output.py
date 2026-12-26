@@ -53,6 +53,12 @@ def repo(scanned_repo: Path, tmp_path: Path) -> Path:
     return Path(shutil.copytree(scanned_repo, tmp_path / "repo"))
 
 
+@pytest.fixture(autouse=True)
+def wide_console(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep commit titles on one line. The default width differs between systems."""
+    monkeypatch.setenv("COLUMNS", "200")
+
+
 def positions(output: str) -> tuple[int, int]:
     return output.index("ignore case"), output.index("keep spaces")
 
@@ -164,8 +170,7 @@ def test_scan_takes_a_half_life(repo: Path) -> None:
 
 def test_scores_are_shown_on_request(repo: Path) -> None:
     def run(*command: str) -> str:
-        env = {"COLUMNS": "200"}
-        return CliRunner().invoke(app, [*command, "--repo", str(repo)], env=env).output
+        return CliRunner().invoke(app, [*command, "--repo", str(repo)]).output
 
     assert "severity 0.30 × confidence 0.80" in run("explain", "app.py", "--scores")
     assert "severity" not in run("explain", "app.py")
