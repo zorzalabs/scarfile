@@ -130,13 +130,24 @@ class _RepeatCounter:
         return 1.0 + 0.25 * math.log2(1 + others + other_reverts)
 
 
-def _position(scar: RankedScar) -> tuple[object, ...]:
+def _log_score(score: Score, date: datetime | None, now: datetime, half_life_days: float) -> float:
+    """Return a number that orders scars like `score.total`, but the same way every day.
+
+    It uses the date where the score uses the age. With the age, rounding could swap two equally
+    important scars from one day to the next, and very old ones would all score zero.
+    """
+    weight = score.severity * score.confidence * score.repeats * score.location
+    if date is None or weight <= 0:
+        return float("-inf")
+    return round(math.log2(weight) + min(date, now).timestamp() / 86400 / half_life_days, 9)
+
+
+def _position(scar: RankedScar, now: datetime, half_life_days: float) -> tuple[object, ...]:
     """Sort key: highest score first, then newest, then anything that never changes between runs."""
-    detail = scar.detail
-    inv = detail.invariant
-    date = _parse_date(detail.authored_at)
+    inv = scar.detail.invariant
+    date = _parse_date(scar.detail.authored_at)
     return (
-        -scar.score.total,
+        -_log_score(scar.score, date, now, half_life_days),
         -(date.timestamp() if date else float("-inf")),
         not inv.symbol_id,
         inv.file_path,
@@ -172,4 +183,4 @@ def rank_scars(
         )
         for detail in details
     ]
-    return sorted(ranked, key=_position)
+    return sorted(ranked, key=lambda scar: _position(scar, now, half_life_days))
