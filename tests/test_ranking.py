@@ -114,6 +114,15 @@ def test_a_revert_of_the_same_symbol_counts_more_than_another_fix() -> None:
     assert scores["c"] > scores["a"] == 1.25
 
 
+def test_a_revert_stays_above_the_other_scars_of_its_symbol() -> None:
+    race = scar("race", symbol="load", signal="race_condition", confidence=0.94)
+    revert = scar("revert", symbol="load", signal="revert", confidence=0.95)
+    ranked = rank_scars([race, revert], now=NOW)
+
+    assert names(ranked) == ["revert", "race"]
+    assert ranked[0].score.repeats == ranked[1].score.repeats > 1.25
+
+
 def test_one_commit_listed_twice_is_not_a_repeat() -> None:
     ranked = rank_scars([scar("a", symbol="load"), scar("a", symbol="load", signal="hotspot")], now=NOW)
 

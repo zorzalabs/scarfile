@@ -213,11 +213,12 @@ class _RepeatCounter:
         """Return 1.0 for a place that broke once, 1.25 for twice, 1.5 for four times."""
         if detail.invariant.signal_type == "hotspot":
             return 1.0  # Its confidence already comes from the number of commits.
-        own = {detail.invariant.commit_hash}
-        others = len(self._commits[_spot(detail)] - own)
-        # A revert means an attempt went wrong, so it counts twice.
-        other_reverts = len(self._reverts[_spot(detail)] - own)
-        return 1.0 + 0.25 * math.log2(1 + others + other_reverts)
+        fixes = len(self._commits[_spot(detail)])
+        if fixes < 2:
+            return 1.0
+        # A revert means an attempt went wrong, so it counts twice. Every scar of a place gets the
+        # same factor, so it never changes their order among themselves.
+        return 1.0 + 0.25 * math.log2(fixes + len(self._reverts[_spot(detail)]))
 
 
 def _log_score(score: Score, date: datetime | None, now: datetime, half_life_days: float) -> float:
