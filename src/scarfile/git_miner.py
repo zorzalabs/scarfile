@@ -595,6 +595,52 @@ def _skip_reason(file_path: str, ignore: IgnoreRules) -> str | None:
     return "ignored files" if decision else None
 
 
+def _group_by_merge(commits: Sequence[MinedCommit]) -> dict[str, str]:
+    """Map each merge into the main line, and every commit it brought in, to the merge's hash."""
+    by_hash = {commit.commit_hash: commit for commit in commits}
+    main_line: list[MinedCommit] = []
+    current = commits[0] if commits else None
+    while current is not None:
+        main_line.append(current)
+        current = by_hash.get(current.parents[0]) if current.parents else None
+
+    groups: dict[str, str] = {}
+    seen = {commit.commit_hash for commit in main_line}
+    # Oldest first, so each commit belongs to the first merge that contains it.
+    for merge in reversed(main_line):
+        if not merge.is_merge:
+            continue
+        groups[merge.commit_hash] = merge.commit_hash
+        pending = list(merge.parents[1:])
+        while pending:
+            commit = by_hash.get(pending.pop())
+            if commit is None or commit.commit_hash in seen:
+                continue
+            seen.add(commit.commit_hash)
+            groups[commit.commit_hash] = merge.commit_hash
+            pending.extend(commit.parents)
+    return groups
+
+
+def _drop_merged_twice(
+    invariants: list[MinedInvariant], commits: Sequence[MinedCommit]
+) -> list[MinedInvariant]:
+    """Drop what a merge says about a file if a commit it brought in already says it."""
+    groups = _group_by_merge(commits)
+    merges = {commit.commit_hash for commit in commits if commit.is_merge}
+    covered = {
+        (groups[inv.commit_hash], inv.file_path)
+        for inv in invariants
+        if inv.commit_hash in groups and inv.commit_hash not in merges
+    }
+    return [
+        inv
+        for inv in invariants
+        if inv.commit_hash not in merges
+        or (groups.get(inv.commit_hash), inv.file_path) not in covered
+    ]
+
+
 def mine_repository(
     repo_path: str | Path,
     *,
@@ -642,8 +688,6 @@ def mine_repository(
     skipped_commits: Counter[str] = Counter()
     skipped_paths: dict[str, str] = {}
     rename_map: dict[str, str] = {}
-    # File path and symbol ID (empty for the file as a whole) to its commits, newest first.
-    hotspot_commits: dict[tuple[str, str], list[MinedCommit]] = defaultdict(list)
 
     for chunk in raw_output.split(RECORD_SEP):
         if not chunk:
@@ -750,10 +794,17 @@ def mine_repository(
                     )
                 )
 
-            for spot in ("", *resolved_symbols):
-                hotspot_commits[file_path, spot].append(mined_commit)
+    invariants = _drop_merged_twice(invariants, commits)
 
     if hotspot_threshold > 0:
+        commits_by_hash = {commit.commit_hash: commit for commit in commits}
+        # File path and symbol ID (empty for the file as a whole) to its commits, newest first.
+        hotspot_commits: dict[tuple[str, str], list[MinedCommit]] = defaultdict(list)
+        for inv in invariants:
+            for spot in {"", inv.symbol_id}:
+                fixes = hotspot_commits[inv.file_path, spot]
+                if not fixes or fixes[-1].commit_hash != inv.commit_hash:
+                    fixes.append(commits_by_hash[inv.commit_hash])
         for (file_path, symbol_id), fix_commits in sorted(hotspot_commits.items()):
             if len(fix_commits) >= hotspot_threshold:
                 latest = fix_commits[0]

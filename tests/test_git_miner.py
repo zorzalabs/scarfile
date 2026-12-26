@@ -358,3 +358,45 @@ def test_repeated_fixes_of_one_function_make_it_a_hotspot(tmp_path: Path) -> Non
         "(latest: fix: save attempt 3)"
     )
     assert "4 fix/regression commits touched app.py " in hotspots[""].summary
+
+
+def _merge_branch(repo: Path, files: dict[str, str], message: str, merge_message: str) -> None:
+    git(repo, "checkout", "-q", "-b", "topic")
+    for path, content in files.items():
+        commit_file(repo, path, content, message)
+    git(repo, "checkout", "-q", "main")
+    git(repo, "merge", "-q", "--no-ff", "-m", merge_message, "topic")
+    git(repo, "branch", "-q", "-D", "topic")
+
+
+def test_a_merged_fix_counts_once(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path / "merged")
+    commit_file(repo, "app.py", "x = 0\n", "feat: add app")
+    for number in (1, 2):
+        _merge_branch(
+            repo, {"app.py": f"x = {number}\n"}, f"fix: attempt {number}", f"fix: attempt (#{number})"
+        )
+
+    result = mine_repository(repo, hotspot_threshold=3)
+
+    # Two fixes, not four, so this isn't a hotspot either.
+    assert [inv.summary for inv in result.invariants] == ["fix: attempt 2", "fix: attempt 1"]
+
+
+def test_a_merge_keeps_its_scar_when_its_commits_have_none(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path / "titled_merge")
+    commit_file(repo, "app.py", "x = 0\n", "feat: add app")
+    _merge_branch(repo, {"app.py": "x = 1\n"}, "review comments", "fix: wrong start value (#7)")
+
+    result = mine_repository(repo)
+
+    assert [inv.summary for inv in result.invariants] == ["fix: wrong start value (#7)"]
+
+
+def test_a_fix_on_the_main_line_does_not_hide_a_merged_one(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path / "both")
+    commit_file(repo, "app.py", "x = 0\n", "feat: add app")
+    commit_file(repo, "app.py", "x = 1\n", "fix: first")
+    _merge_branch(repo, {"app.py": "x = 2\n"}, "more work", "fix: second (#8)")
+
+    assert len(mine_repository(repo).invariants) == 2
