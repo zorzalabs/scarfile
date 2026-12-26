@@ -45,6 +45,9 @@ scarfile scan
 scarfile explain auth/session.py
 scarfile explain auth/session.py::refresh_session
 
+# List the functions and files that broke most (on main, coming in 0.2.0)
+scarfile top
+
 # Pin a human-authored invariant to a file or AST symbol (.scarfile/rules.json)
 scarfile pin auth/session.py::refresh_session "Hold _session_lock across token lookup and rotation"
 
@@ -61,7 +64,8 @@ On `main`, coming in 0.2.0: `scan` leaves out history that says little about fra
 
 - lock files, `go.mod`, changelogs, and vendored, minified and generated files
 - commits by dependency and formatting bots, such as dependabot, renovate and pre-commit-ci
-- commits that only touch docs, or only fix typos and formatting
+- commits that only touch docs, or only fix typos, comments, examples and formatting
+- merges of a fix that is already counted
 
 To skip more, list files in `.scarfile/ignore`. It works like `.gitignore`, and a pattern with `!` brings back something Scarfile skips by default:
 
@@ -72,6 +76,24 @@ examples/
 ```
 
 For a single scan, use `scarfile scan --exclude "examples/"`. You can repeat the option. Pinned rules apply to skipped files too.
+
+### What comes first
+
+On `main`, coming in 0.2.0: every command and MCP tool shows the most important scar first. A scar ranks higher when it is
+
+- serious: reverts, regressions and race conditions come before hotfixes and workarounds, and those before plain bugfixes
+- recent: after a year it counts half as much, after two years a quarter
+- one of several in the same function, above all if a fix there was reverted
+
+Tests, docs and CI files count less than code, and so do commits that change many places at once.
+
+`scarfile top` lists the most fragile functions and files in that order:
+
+```bash
+scarfile top --path src/auth --since 6m --limit 5
+```
+
+In a slow-moving project, `--half-life 1095` lets a scar keep half its weight for three years. `scan`, `top`, `explain` and `check` all take it. To see why something ranks where it does, add `--scores` to `top` or `explain`.
 
 ### Example warning
 
