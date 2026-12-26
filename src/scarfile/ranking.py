@@ -36,14 +36,29 @@ SEVERITY_RANK: dict[str, int] = {
 
 _SEVERITY_WEIGHT: dict[str, float] = {"critical": 1.0, "high": 1.0, "medium": 0.6, "low": 0.3}
 
-# Tests get fixed along with the code they cover, but breaking one doesn't break anything for users.
-TEST_FILE_WEIGHT = 0.25
+# Tests, docs and CI get fixed along with the code, but breaking them doesn't break it for users.
+SUPPORT_FILE_WEIGHT = 0.25
 
 _TEST_DIRECTORIES: frozenset[str] = frozenset(
     {"__tests__", "spec", "specs", "test", "testdata", "tests"}
 )
 _TEST_NAME_RE = re.compile(
     r"^(?:test_.*|conftest|.*_test|.*[.](?:test|spec))[.]\w+$", re.IGNORECASE
+)
+
+_DOCS_EXTENSIONS: frozenset[str] = frozenset({".adoc", ".md", ".mdx", ".rst"})
+_CI_DIRECTORIES: frozenset[str] = frozenset({".circleci", ".github", ".gitlab"})
+_CI_FILES: frozenset[str] = frozenset(
+    {
+        ".azure-pipelines.yml",
+        ".gitlab-ci.yml",
+        ".pre-commit-config.yaml",
+        ".travis.yml",
+        "appveyor.yml",
+        "azure-pipelines.yml",
+        "jenkinsfile",
+        "makefile",
+    }
 )
 
 
@@ -116,6 +131,17 @@ def is_test_file(file_path: str) -> bool:
     if any(part.lower() in _TEST_DIRECTORIES for part in path.parts[:-1]):
         return True
     return _TEST_NAME_RE.match(path.name) is not None
+
+
+def is_support_file(file_path: str) -> bool:
+    """Return True for tests, docs and CI configuration, judged by the path."""
+    path = PurePosixPath(file_path.lower())
+    return (
+        is_test_file(file_path)
+        or path.suffix in _DOCS_EXTENSIONS
+        or path.parts[0] in _CI_DIRECTORIES
+        or path.name in _CI_FILES
+    )
 
 
 def _parse_date(value: str) -> datetime | None:
@@ -212,7 +238,9 @@ def rank_scars(
                 confidence=detail.invariant.confidence,
                 recency=_recency(_parse_date(detail.authored_at), now, half_life_days),
                 repeats=repeats.factor(detail),
-                location=TEST_FILE_WEIGHT if is_test_file(detail.invariant.file_path) else 1.0,
+                location=SUPPORT_FILE_WEIGHT
+                if is_support_file(detail.invariant.file_path)
+                else 1.0,
             ),
         )
         for detail in details

@@ -8,7 +8,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from scarfile.ranking import RankedScar, is_test_file, rank_scars, rank_spots
+from scarfile.ranking import (
+    RankedScar,
+    is_support_file,
+    is_test_file,
+    rank_scars,
+    rank_spots,
+)
 from scarfile.store import InvariantDetail, InvariantRecord
 
 NOW = datetime(2026, 12, 26, tzinfo=UTC)
@@ -128,10 +134,24 @@ def test_other_files_are_not_test_files(path: str) -> None:
     assert not is_test_file(path)
 
 
-def test_a_test_file_ranks_below_the_code() -> None:
-    in_test = scar("test", file_path="tests/test_app.py")
+@pytest.mark.parametrize(
+    "path", ["docs/config.rst", "README.md", ".github/workflows/ci.yml", ".travis.yml", "Makefile"]
+)
+def test_docs_and_ci_are_support_files(path: str) -> None:
+    assert is_support_file(path)
+    assert not is_test_file(path)
 
-    assert names(rank_scars([in_test, scar("code", days_old=300)], now=NOW)) == ["code", "test"]
+
+@pytest.mark.parametrize("path", ["src/docs.py", "Cargo.toml", "docs/conf.py", "requirements.txt"])
+def test_other_files_are_not_support_files(path: str) -> None:
+    assert not is_support_file(path)
+
+
+@pytest.mark.parametrize("path", ["tests/test_app.py", "docs/api.md", ".github/workflows/ci.yml"])
+def test_a_support_file_ranks_below_the_code(path: str) -> None:
+    support = scar("support", file_path=path)
+
+    assert names(rank_scars([support, scar("code", days_old=300)], now=NOW)) == ["code", "support"]
 
 
 def random_scars(rng: random.Random) -> list[InvariantDetail]:
