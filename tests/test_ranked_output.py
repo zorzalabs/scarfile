@@ -6,10 +6,15 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from git_helpers import commit_files, init_repo
+from git_helpers import commit_files, git, init_repo
 from typer.testing import CliRunner
 
 from scarfile.cli import app
+from scarfile.mcp_server import (
+    check_diff_risk,
+    check_symbol_invariants,
+    search_repo_scars,
+)
 
 SOURCE = """def load(name):
     return name
@@ -72,3 +77,27 @@ def test_check_orders_scars_across_files_after_pinned_rules(repo: Path) -> None:
 
     order = [output.index(text) for text in ("Feed the", "drop the zoo", "ignore case")]
     assert order == sorted(order)
+
+
+def test_mcp_tools_return_the_most_important_scar_first(repo: Path) -> None:
+    diff = git(repo, "diff") + "\n"
+    answers = [
+        check_symbol_invariants("app.py", repo_path=str(repo))["invariants"],
+        check_diff_risk(diff, repo_path=str(repo))["warnings"],
+        search_repo_scars("app", repo_path=str(repo))["invariants"],
+    ]
+
+    for scars in answers:
+        assert [scar["signal_type"] for scar in scars] == ["bugfix", "revert"]
+
+
+def test_risk_level_is_the_worst_severity_not_the_first(repo: Path) -> None:
+    diff = git(repo, "diff") + "\n"
+
+    assert check_diff_risk(diff, repo_path=str(repo))["risk_level"] == "high"
+
+
+def test_diff_with_a_leading_dot_in_its_paths_still_finds_scars(repo: Path) -> None:
+    diff = git(repo, "diff").replace("/app.py", "/./app.py") + "\n"
+
+    assert check_diff_risk(diff, repo_path=str(repo))["warning_count"] == 2

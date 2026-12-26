@@ -23,7 +23,7 @@ from scarfile.ast_anchor import (
 )
 from scarfile.diff_text import header_path, split_lines
 from scarfile.git_miner import GitMinerError, resolve_repo_root
-from scarfile.ranking import SEVERITY_RANK, severity_of
+from scarfile.ranking import SEVERITY_RANK, rank_scars, severity_of
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
     DEFAULT_RULES_RELATIVE_PATH,
@@ -323,7 +323,8 @@ def check_symbol_invariants(
     if ctx.db_exists and ctx.db_path is not None:
         try:
             with ScarStore(ctx.db_path) as store:
-                file_details = store.get_invariants_for_file(norm_file)
+                ranked = rank_scars(store.get_invariants_for_file(norm_file))
+            file_details = [scar.detail for scar in ranked]
             if effective_symbol is not None:
                 matched_invariants = [
                     d
@@ -366,7 +367,7 @@ def check_diff_risk(
 
     Call this tool before committing or finalizing changes to verify whether your diff
     modifies any fragile symbols or files with historical regressions, reverts, or pinned
-    rules. Warnings are returned sorted from highest severity and confidence to lowest.
+    rules. Pinned rules come first, then scars by how serious, recent and repeated they are.
 
     Args:
         diff_text: Unified diff text (e.g. output of `git diff` or a proposed patch).
@@ -404,6 +405,9 @@ def check_diff_risk(
 
     modified_files: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
+    details: list[InvariantDetail] = []
+    # Symbols whose scars apply to this diff, for each file.
+    matching_symbols: dict[str, set[str]] = {}
     auto_hint = ctx.auto_hint
 
     store: ScarStore | None = None
@@ -439,6 +443,7 @@ def check_diff_risk(
             match_symbol_set: set[str] = set(touched_symbol_ids)
             for sym_id in touched_symbol_ids:
                 match_symbol_set.update(ancestor_symbol_ids(sym_id))
+            matching_symbols[file_path] = match_symbol_set
 
             for rule in rules_by_file.get(file_path, []):
                 if not rule.symbol_id or rule.symbol_id in match_symbol_set:
@@ -460,44 +465,36 @@ def check_diff_risk(
 
             if store is not None:
                 try:
-                    details = store.get_invariants_for_file(file_path)
+                    details.extend(store.get_invariants_for_file(file_path))
                 except sqlite3.Error as exc:
                     logger.warning("Failed querying invariants for %s: %s", file_path, exc)
-                    details = []
-                for detail in details:
-                    inv = detail.invariant
-                    if not inv.symbol_id or inv.symbol_id in match_symbol_set:
-                        warnings.append(
-                            {
-                                "kind": "invariant",
-                                "severity": severity_of(inv.signal_type),
-                                "signal_type": inv.signal_type,
-                                "confidence": inv.confidence,
-                                "file_path": file_path,
-                                "symbol_id": inv.symbol_id,
-                                "matched_via": inv.symbol_id or file_path,
-                                "message": inv.summary,
-                                "rule_id": "",
-                                "commit_hash": inv.commit_hash,
-                                "authored_at": detail.authored_at,
-                            }
-                        )
     finally:
         if store is not None:
             store.close()
 
-    warnings.sort(
-        key=lambda w: (
-            -SEVERITY_RANK.get(w["severity"], 0),
-            -float(w["confidence"]),
-            0 if w["symbol_id"] else 1,
-            w["file_path"],
-            w["symbol_id"],
-            w["message"],
+    for scar in rank_scars(details):
+        inv = scar.detail.invariant
+        if inv.symbol_id and inv.symbol_id not in matching_symbols[inv.file_path]:
+            continue
+        warnings.append(
+            {
+                "kind": "invariant",
+                "severity": severity_of(inv.signal_type),
+                "signal_type": inv.signal_type,
+                "confidence": inv.confidence,
+                "file_path": inv.file_path,
+                "symbol_id": inv.symbol_id,
+                "matched_via": inv.symbol_id or inv.file_path,
+                "message": inv.summary,
+                "rule_id": "",
+                "commit_hash": inv.commit_hash,
+                "authored_at": scar.detail.authored_at,
+            }
         )
-    )
 
-    highest_severity = warnings[0]["severity"] if warnings else "none"
+    highest_severity = max(
+        (warning["severity"] for warning in warnings), key=SEVERITY_RANK.__getitem__, default="none"
+    )
 
     return {
         "repo_root": str(ctx.repo_root),
@@ -568,10 +565,9 @@ def search_repo_scars(
     if ctx.db_exists and ctx.db_path is not None:
         try:
             with ScarStore(ctx.db_path) as store:
-                matched_invariants = store.search_invariants(
-                    cleaned_query,
-                    limit=clamped_limit,
-                )
+                # The text search picks the matches, the ranking puts them in order.
+                found = store.search_invariants(cleaned_query, limit=clamped_limit)
+            matched_invariants = [scar.detail for scar in rank_scars(found)]
         except sqlite3.Error as exc:
             logger.warning("Failed FTS5 search in %s: %s", ctx.db_path, exc)
             auto_hint = (
