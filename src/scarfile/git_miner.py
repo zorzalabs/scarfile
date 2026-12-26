@@ -98,7 +98,7 @@ _TEXT_FIX_RE = re.compile(
     r"(?:"
     r"(?:(?!in\b|of\b|for\b|when\b)[^\s:,;]+\s+){0,2}"
     r"(?:typos?|comments?|examples?(?:\s+code)?|docstrings?|doc\s+strings?|readme(?:\.md)?|"
-    r"(?:docs?|documentation)(?:\s+(?:bug|error|fix|issue|mistake|oversight)s?)?)"
+    r"(?:docs?|documentation)(?:\s+(?:bug|error|fix|issue|link|mistake|oversight|ref|reference)s?)?)"
     r"|[^:,;]+\s+in\s+(?:[^\s,;]+\s+){0,2}"
     r"(?:comment|(?:code|doc)\s+comments|docstrings?|doc\s+strings?|readme(?:\.md)?|"
     r"docs?|documentation)"

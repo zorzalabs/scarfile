@@ -152,6 +152,7 @@ def _is_scar_in_code(subject: str, body: str = "") -> bool:
         "chore: fix some function names in comment (#4131)",
         "Fix a syntax error in a code comment (#3201)",
         "Fixed documentation error",
+        "fix docs ref",
         "Small doc fix on Context's ClientIP() method. (#3180)",
         "Fixed error in errorhandler doc string. (#2014)",
         "helpers.py: Fix docs of url_for(..., _external=True)",
