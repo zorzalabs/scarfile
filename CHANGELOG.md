@@ -6,6 +6,13 @@
 
 **Changed:** `scan` records far fewer scars, because it no longer counts history that isn't about fragile code. On the last 600 commits of gin, Flask and ripgrep, 64% to 87% of the scars are gone.
 
+**Changed:** `explain`, `check`, `scan` and the MCP tools show the most important scar first, not the one with the clearest commit message. The order depends on how serious and recent a scar is, and on how often the same place broke. Tests, docs, CI files and very large commits count less.
+
+- `scarfile top` lists the most fragile functions and files, with `--path`, `--since` and `--limit`.
+- `scan` finds hotspots per function as well as per file, and lists the most fragile symbols.
+- `--half-life` sets how fast old scars lose weight. `--scores` shows how a score comes about.
+- Commits that only fix an example, a comment or docs no longer leave scars.
+- A merged fix counts once. Before, its merge commit counted as another fix.
 - An issue or PR number in a commit message no longer creates a scar or raises its confidence. `Fixes #12` in a commit body doesn't either.
 - Lock files, `go.mod`, changelogs, and vendored, minified and generated files are skipped. So are commits by bots such as dependabot.
 - Keywords that only appear in the commit body score lower. `chore`, `ci`, `build` and `test` commits need one in the subject.
