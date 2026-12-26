@@ -19,6 +19,7 @@ from scarfile.ast_anchor import map_diff_to_symbols
 from scarfile.checker import check_repository
 from scarfile.git_miner import GitMinerError, mine_repository, resolve_repo_root
 from scarfile.ignore import IgnoreRules
+from scarfile.ranking import rank_scars
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
     DEFAULT_RULES_RELATIVE_PATH,
@@ -588,19 +589,21 @@ def explain(
     details = []
     if db_path.exists():
         with ScarStore(db_path) as store:
+            file_details = store.get_invariants_for_file(target_file)
+            matches = store.get_invariants_for_file(
+                target_file, signal_type=signal, symbol=symbol_filter
+            )
+            shown_ids = {detail.invariant.id for detail in matches}
             if query:
-                details = store.search_invariants(
-                    query,
-                    file_path=target_file,
-                    signal_type=signal,
-                    symbol=symbol_filter,
+                found = store.search_invariants(
+                    query, file_path=target_file, limit=len(file_details)
                 )
-            else:
-                details = store.get_invariants_for_file(
-                    target_file,
-                    signal_type=signal,
-                    symbol=symbol_filter,
-                )
+                shown_ids &= {detail.invariant.id for detail in found}
+            details = [
+                scar.detail
+                for scar in rank_scars(file_details)
+                if scar.detail.invariant.id in shown_ids
+            ]
 
     pinned_rules = []
     if has_rules_file and rules_path is not None and (signal is None or signal == "pinned"):
