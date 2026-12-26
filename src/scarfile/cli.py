@@ -21,7 +21,13 @@ from scarfile.ast_anchor import map_diff_to_symbols
 from scarfile.checker import check_repository
 from scarfile.git_miner import GitMinerError, mine_repository, resolve_repo_root
 from scarfile.ignore import IgnoreRules
-from scarfile.ranking import FragileSpot, is_since, rank_scars, rank_spots
+from scarfile.ranking import (
+    DEFAULT_HALF_LIFE_DAYS,
+    FragileSpot,
+    is_since,
+    rank_scars,
+    rank_spots,
+)
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
     DEFAULT_RULES_RELATIVE_PATH,
@@ -39,6 +45,18 @@ app = typer.Typer(
     help="Mine git history for fragile bugfixes, reverts, and workarounds.",
     no_args_is_help=True,
 )
+
+
+HalfLifeOption = Annotated[
+    float,
+    typer.Option(
+        "--half-life",
+        min=1,
+        metavar="DAYS",
+        help="After this many days, a scar counts half as much for the order. "
+        "Raise it to give old scars more weight.",
+    ),
+]
 
 
 def _version_callback(value: bool) -> bool:
@@ -240,6 +258,7 @@ def scan(
             help="Clear existing database entries before writing new scan results.",
         ),
     ] = False,
+    half_life: HalfLifeOption = DEFAULT_HALF_LIFE_DAYS,
 ) -> None:
     """Scan a git repository and persist mined commits and AST-anchored invariants to SQLite."""
     try:
@@ -333,10 +352,11 @@ def scan(
             signal_table.add_row(_format_signal(signal_type), str(count))
         console.print(signal_table)
 
-    files = rank_spots(all_scars, by_file=True)
+    files = rank_spots(all_scars, by_file=True, half_life_days=half_life)
     if files:
         console.print(_build_spots_table("Most Fragile Files", files[:TOP_SPOTS_IN_SCAN]))
-    symbols = [spot for spot in rank_spots(all_scars) if spot.symbol_id]
+    places = rank_spots(all_scars, half_life_days=half_life)
+    symbols = [spot for spot in places if spot.symbol_id]
     if symbols:
         console.print(_build_spots_table("Most Fragile Symbols", symbols[:TOP_SPOTS_IN_SCAN]))
 
@@ -387,6 +407,7 @@ def top(
             help="SQLite database path (defaults to <repo>/.scarfile/scarfile.db).",
         ),
     ] = None,
+    half_life: HalfLifeOption = DEFAULT_HALF_LIFE_DAYS,
 ) -> None:
     """List the functions and files that broke most, and most recently."""
     try:
@@ -416,7 +437,7 @@ def top(
     if since is not None:
         details = [detail for detail in details if is_since(detail, since)]
 
-    spots = rank_spots(details)
+    spots = rank_spots(details, half_life_days=half_life)
     if not spots:
         console.print("[green]No scars found.[/green]")
         return
@@ -540,10 +561,13 @@ def check(
             help="SQLite database path (defaults to <repo>/.scarfile/scarfile.db).",
         ),
     ] = None,
+    half_life: HalfLifeOption = DEFAULT_HALF_LIFE_DAYS,
 ) -> None:
     """Check current git diff against mined invariants and pinned rules."""
     try:
-        result = check_repository(repo, staged=staged, db_path=db)
+        result = check_repository(
+            repo, staged=staged, db_path=db, half_life_days=half_life
+        )
     except GitMinerError as exc:
         _print_error(exc)
         raise typer.Exit(code=1) from exc
@@ -660,6 +684,7 @@ def explain(
         str | None,
         typer.Option("--query", "-q", help="Filter invariants with an FTS5 search query."),
     ] = None,
+    half_life: HalfLifeOption = DEFAULT_HALF_LIFE_DAYS,
 ) -> None:
     """Display mined fragility invariants and pinned rules for a file or symbol."""
     repo_root: Path | None = None
@@ -709,7 +734,7 @@ def explain(
                 shown_ids &= {detail.invariant.id for detail in found}
             details = [
                 scar.detail
-                for scar in rank_scars(file_details)
+                for scar in rank_scars(file_details, half_life_days=half_life)
                 if scar.detail.invariant.id in shown_ids
             ]
 

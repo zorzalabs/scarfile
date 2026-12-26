@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -32,10 +33,9 @@ def commit_days_ago(repo: Path, files: dict[str, str], message: str, days: int) 
     return commit_files(repo, files, message, env_extra=dates)
 
 
-@pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    """A scanned repository with an old revert in `load` and a recent fix in `save`."""
-    path = init_repo(tmp_path / "repo")
+@pytest.fixture(scope="module")
+def scanned_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    path = init_repo(tmp_path_factory.mktemp("ranked") / "repo")
     loaded = SOURCE.replace("return name", "return name.strip()", 1)
     saved = loaded.replace("return name\n", "return name.lower()\n")
     commit_days_ago(path, {"app.py": SOURCE}, "feat: add app", 2001)
@@ -45,6 +45,12 @@ def repo(tmp_path: Path) -> Path:
     # Touch both functions, for the commands that look at a diff.
     (path / "app.py").write_text(saved.replace("return", "return  "), encoding="utf-8")
     return path
+
+
+@pytest.fixture
+def repo(scanned_repo: Path, tmp_path: Path) -> Path:
+    """A scanned repository with an old revert in `load` and a recent fix in `save`."""
+    return Path(shutil.copytree(scanned_repo, tmp_path / "repo"))
 
 
 def positions(output: str) -> tuple[int, int]:
@@ -139,3 +145,18 @@ def test_scan_shows_no_symbols_table_without_symbols(tmp_path: Path) -> None:
 
     assert "Most Fragile Files" in output
     assert "Most Fragile Symbols" not in output
+
+
+@pytest.mark.parametrize("command", [["explain", "app.py"], ["check"], ["top"]])
+def test_a_long_half_life_puts_the_old_revert_first(repo: Path, command: list[str]) -> None:
+    command = [*command, "--repo", str(repo), "--half-life", "3650"]
+    recent_fix, old_revert = positions(CliRunner().invoke(app, command).output)
+
+    assert old_revert < recent_fix
+
+
+def test_scan_takes_a_half_life(repo: Path) -> None:
+    output = CliRunner().invoke(app, ["scan", str(repo), "--half-life", "3650"]).output
+    symbols = output.split("Most Fragile Symbols")[1]
+
+    assert symbols.index("::load") < symbols.index("::save")

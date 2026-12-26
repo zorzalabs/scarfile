@@ -16,7 +16,7 @@ from scarfile.git_miner import (
     get_working_tree_diff,
     resolve_repo_root,
 )
-from scarfile.ranking import rank_scars
+from scarfile.ranking import DEFAULT_HALF_LIFE_DAYS, rank_scars
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
     DEFAULT_RULES_RELATIVE_PATH,
@@ -95,6 +95,7 @@ def check_repository(
     staged: bool = False,
     db_path: str | Path | None = None,
     rules_path: str | Path | None = None,
+    half_life_days: float = DEFAULT_HALF_LIFE_DAYS,
 ) -> CheckResult:
     """Inspect working-tree or staged diff and match touched AST symbols against scars and rules."""
     repo_root = resolve_repo_root(Path(repo_path))
@@ -201,7 +202,7 @@ def check_repository(
         if store is not None:
             store.close()
 
-    for scar in rank_scars(details):
+    for scar in rank_scars(details, half_life_days=half_life_days):
         inv = scar.detail.invariant
         if inv.symbol_id and inv.symbol_id not in matching_symbols[inv.file_path]:
             continue
