@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from scarfile.ranking import RankedScar, rank_scars
+from scarfile.ranking import RankedScar, is_test_file, rank_scars
 from scarfile.store import InvariantDetail, InvariantRecord
 
 NOW = datetime(2026, 12, 26, tzinfo=UTC)
@@ -108,3 +108,25 @@ def test_one_commit_listed_twice_is_not_a_repeat() -> None:
     ranked = rank_scars([scar("a", symbol="load"), scar("a", symbol="load", signal="hotspot")], now=NOW)
 
     assert {item.score.repeats for item in ranked} == {1.0}
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["tests/regression.rs", "context_test.go", "pkg/test_basic.py", "tests/conftest.py",
+     "src/__tests__/a.ts", "ui/button.test.tsx", "ui/button.spec.js", "src/test/java/A.java"],
+)
+def test_test_files_are_recognised(path: str) -> None:
+    assert is_test_file(path)
+
+
+@pytest.mark.parametrize(
+    "path", ["src/testimony.py", "contest.go", "latest.py", "src/attestation/a.ts", "test", "spec.md"]
+)
+def test_other_files_are_not_test_files(path: str) -> None:
+    assert not is_test_file(path)
+
+
+def test_a_test_file_ranks_below_the_code() -> None:
+    in_test = scar("test", file_path="tests/test_app.py")
+
+    assert names(rank_scars([in_test, scar("code", days_old=300)], now=NOW)) == ["code", "test"]

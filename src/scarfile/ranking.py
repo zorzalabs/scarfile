@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import math
+import re
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import PurePosixPath
 
 from scarfile.store import InvariantDetail
 
@@ -34,6 +36,16 @@ SEVERITY_RANK: dict[str, int] = {
 
 _SEVERITY_WEIGHT: dict[str, float] = {"critical": 1.0, "high": 1.0, "medium": 0.6, "low": 0.3}
 
+# Tests get fixed along with the code they cover, but breaking one doesn't break anything for users.
+TEST_FILE_WEIGHT = 0.25
+
+_TEST_DIRECTORIES: frozenset[str] = frozenset(
+    {"__tests__", "spec", "specs", "test", "testdata", "tests"}
+)
+_TEST_NAME_RE = re.compile(
+    r"^(?:test_.*|conftest|.*_test|.*[.](?:test|spec))[.]\w+$", re.IGNORECASE
+)
+
 
 @dataclass(frozen=True)
 class Score:
@@ -43,11 +55,12 @@ class Score:
     confidence: float
     recency: float
     repeats: float = 1.0
+    location: float = 1.0
 
     @property
     def total(self) -> float:
         """Return the score scars are ordered by."""
-        return self.severity * self.confidence * self.recency * self.repeats
+        return self.severity * self.confidence * self.recency * self.repeats * self.location
 
 
 @dataclass(frozen=True)
@@ -61,6 +74,14 @@ class RankedScar:
 def severity_of(signal_type: str) -> str:
     """Return how serious a signal is, from "low" to "critical"."""
     return SIGNAL_SEVERITY.get(signal_type, "low")
+
+
+def is_test_file(file_path: str) -> bool:
+    """Return True for test code, judged by its path."""
+    path = PurePosixPath(file_path)
+    if any(part.lower() in _TEST_DIRECTORIES for part in path.parts[:-1]):
+        return True
+    return _TEST_NAME_RE.match(path.name) is not None
 
 
 def _parse_date(value: str) -> datetime | None:
@@ -146,6 +167,7 @@ def rank_scars(
                 confidence=detail.invariant.confidence,
                 recency=_recency(_parse_date(detail.authored_at), now, half_life_days),
                 repeats=repeats.factor(detail),
+                location=TEST_FILE_WEIGHT if is_test_file(detail.invariant.file_path) else 1.0,
             ),
         )
         for detail in details
