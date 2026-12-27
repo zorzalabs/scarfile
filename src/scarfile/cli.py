@@ -19,7 +19,7 @@ from rich.text import Text
 
 from scarfile.ast_anchor import map_diff_to_symbols
 from scarfile.checker import check_repository
-from scarfile.explain import build_report, fold_report
+from scarfile.explain import build_report, fold_report, rules_that_apply
 from scarfile.explain_view import SIGNAL_STYLES, render_report
 from scarfile.git_miner import GitMinerError, mine_repository, resolve_repo_root
 from scarfile.ignore import IgnoreRules
@@ -762,9 +762,8 @@ def explain(
 
     pinned_rules = []
     if has_rules_file and rules_path is not None and (signal is None or signal == "pinned"):
-        pinned_rules = RuleStore(rules_path).get_rules_for_file(
-            target_file,
-            symbol=symbol_filter,
+        pinned_rules = rules_that_apply(
+            RuleStore(rules_path).get_rules_for_file(target_file), target_file, symbol_filter
         )
         if query:
             q_lower = query.lower()

@@ -7,7 +7,7 @@ from textwrap import dedent
 import pytest
 from scar_helpers import NOW, scar
 
-from scarfile.explain import build_report, fold_report
+from scarfile.explain import build_report, fold_report, rules_that_apply
 from scarfile.explain_view import render_report
 from scarfile.store import InvariantDetail, PinnedRule
 
@@ -155,3 +155,23 @@ def test_a_single_place_shows_more_scars() -> None:
 
 def test_nothing_is_said_about_folding_when_everything_is_shown() -> None:
     assert "more" not in render_folded(many_scars(places=5, scars_each=2))
+
+
+@pytest.mark.parametrize(
+    ("symbol", "expected"),
+    [
+        (None, ["file", "class", "method", "other"]),
+        ("Cache.get", ["file", "class", "method"]),
+        ("app.py::Cache.get", ["file", "class", "method"]),
+        ("Cache", ["file", "class"]),
+        ("load", ["file"]),
+    ],
+)
+def test_a_symbol_gets_the_rules_check_would_apply(symbol: str | None, expected: list[str]) -> None:
+    targets = {"file": "", "class": "Cache", "method": "Cache.get", "other": "Cache.put"}
+    rules = [
+        PinnedRule(name, f"app.py::{target}" if target else "", "app.py", "Keep it.", "")
+        for name, target in targets.items()
+    ]
+
+    assert [rule.id for rule in rules_that_apply(rules, "app.py", symbol)] == expected

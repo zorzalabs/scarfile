@@ -228,7 +228,7 @@ def test_pin_and_explain_symbol_filtering(tmp_path: Path) -> None:
     assert "expired and whitespace-only" in explain_all.output
     assert "auth integration suite" in explain_all.output
 
-    # Symbol-filtered explain shows ONLY AuthService.verify's scar and rule (not logout's).
+    # Symbol-filtered explain leaves out logout's scar, but not the rule for the whole file.
     explain_verify = runner.invoke(
         app,
         ["explain", "src/auth.py", "AuthService.verify", "--repo", str(repo)],
@@ -238,7 +238,7 @@ def test_pin_and_explain_symbol_filtering(tmp_path: Path) -> None:
     assert "#15" in explain_verify.output
     assert "expired and whitespace-only" in explain_verify.output
     assert "#16" not in explain_verify.output
-    assert "auth integration suite" not in explain_verify.output
+    assert "auth integration suite" in explain_verify.output
 
 
 def test_check_staged_and_strict_exit_codes(tmp_path: Path) -> None:

@@ -7,6 +7,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
+from scarfile.ast_anchor import ancestor_symbol_ids
 from scarfile.ranking import (
     DEFAULT_HALF_LIFE_DAYS,
     FragileSpot,
@@ -14,7 +15,12 @@ from scarfile.ranking import (
     rank_scars,
     rank_spots,
 )
-from scarfile.store import InvariantDetail, PinnedRule
+from scarfile.store import (
+    InvariantDetail,
+    PinnedRule,
+    canonicalize_symbol_id,
+    symbol_matches,
+)
 
 PLACES_SHOWN = 5
 SCARS_SHOWN_PER_PLACE = 2
@@ -88,6 +94,22 @@ def build_report(
             if symbol in listed
         ),
     )
+
+
+def rules_that_apply(
+    rules: Sequence[PinnedRule], file_path: str, symbol: str | None
+) -> list[PinnedRule]:
+    """Return the rules `scarfile check` applies to a change of this symbol, or all without one."""
+    if symbol is None:
+        return list(rules)
+    around = ancestor_symbol_ids(canonicalize_symbol_id(file_path, symbol))
+    return [
+        rule
+        for rule in rules
+        if not rule.symbol_id
+        or rule.symbol_id in around
+        or symbol_matches(rule.symbol_id, file_path, symbol)
+    ]
 
 
 def fold_report(report: Report, *, limit: int | None = None) -> Report:
