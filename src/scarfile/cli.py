@@ -741,6 +741,12 @@ def explain(
     if db_path.exists():
         with ScarStore(db_path) as store:
             file_details = store.get_invariants_for_file(target_file)
+            current_file = store.get_current_path(target_file)
+            if not file_details and current_file != target_file:
+                console.print(Text(f"{target_file} is now {current_file}."))
+                target_file = current_file
+                display_target = f"{target_file}::{symbol_filter}" if symbol_filter else target_file
+                file_details = store.get_invariants_for_file(target_file)
             matches = store.get_invariants_for_file(
                 target_file, signal_type=signal, symbol=symbol_filter
             )

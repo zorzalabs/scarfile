@@ -61,3 +61,21 @@ def test_the_index_knows_old_and_new_paths(repo: Path) -> None:
         assert store.get_old_paths("lib/c.py") == ["a.py", "b.py"]
         store.clear()
         assert store.get_old_paths("lib/c.py") == []
+
+
+@pytest.mark.parametrize("target", ["a.py", "b.py", "a.py::load"])
+def test_explain_finds_scars_under_an_old_name(repo: Path, target: str) -> None:
+    output = _explain(repo, target).output
+
+    assert "is now lib/c.py" in output
+    assert "fix: wrong name" in output
+
+
+def test_a_new_file_with_an_old_name_shows_its_own_scars(repo: Path) -> None:
+    commit_file(repo, "a.py", "x = 1\n", "feat: add settings")
+    commit_file(repo, "a.py", "x = 2\n", "fix: wrong default")
+
+    output = _explain(repo, "a.py").output
+
+    assert "fix: wrong default" in output
+    assert "fix: wrong name" not in output
