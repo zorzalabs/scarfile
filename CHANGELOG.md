@@ -8,10 +8,17 @@
 
 **Changed:** `explain`, `check`, `scan` and the MCP tools show the most important scar first, not the one with the clearest commit message. The order depends on how serious and recent a scar is, and on how often the same place broke. Tests, docs, CI files and very large commits count less.
 
+**Changed:** `scarfile explain` prints a summary and the scars of each function instead of one long table, and folds what matters less. For `context.go` in gin, that's about 30 lines instead of over 250. A file or symbol that doesn't exist is now an error with exit code 1, and suggests similar names. If you read the output in a script, use the new `--format json`.
+
+- `explain` says how risky a change is, how often the place broke and when last. `--all` and `--limit` show more or less.
+- `explain <commit>` shows what a commit fixed and where. `--diff` prints what it changed in the function.
+- `explain` with a symbol also lists the rules for its class and for the whole file, like `check`.
+- `explain` finds a renamed file under its old name, and says when the index is missing or behind.
 - `scarfile top` lists the most fragile functions and files, with `--path`, `--since` and `--limit`.
 - `scan` finds hotspots per function as well as per file, and lists the most fragile symbols.
 - `--half-life` sets how fast old scars lose weight. `--scores` shows how a score comes about.
-- Commits that only fix an example, a comment or docs no longer leave scars.
+- Commits that only fix an example, a comment, docs or type annotations no longer leave scars.
+- The name of a CI or Makefile job, such as "race jobs", no longer reads as a race condition.
 - A merged fix counts once. Before, its merge commit counted as another fix.
 - An issue or PR number in a commit message no longer creates a scar or raises its confidence. `Fixes #12` in a commit body doesn't either.
 - Lock files, `go.mod`, changelogs, and vendored, minified and generated files are skipped. So are commits by bots such as dependabot.
