@@ -269,3 +269,23 @@ def test_order_of_spots_is_stable(seed: int, by_file: bool) -> None:
 
     for later in (NOW, NOW + timedelta(days=200), NOW + timedelta(days=90_000)):
         assert [spot.name for spot in rank_spots(scars, by_file=by_file, now=later)] == expected
+
+
+@pytest.mark.parametrize(
+    ("scars", "risk"),
+    [
+        ([scar("fix")], "low"),
+        ([scar("a"), scar("b", days_old=30)], "medium"),
+        ([scar(name, days_old=10) for name in "abcd"], "high"),
+        ([scar("revert", signal="revert", confidence=0.95)], "high"),
+        ([scar("revert", signal="revert", confidence=0.95, days_old=365)], "medium"),
+        ([scar("revert", signal="revert", confidence=0.95, days_old=5 * 365)], "low"),
+        ([scar("revert", signal="revert", confidence=0.95, file_path="tests/test_app.py")], "low"),
+    ],
+)
+def test_risk_depends_on_how_serious_how_many_and_how_recent(
+    scars: list[InvariantDetail], risk: str
+) -> None:
+    (spot,) = rank_spots(scars, now=NOW)
+
+    assert spot.risk == risk

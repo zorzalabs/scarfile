@@ -39,6 +39,10 @@ _SEVERITY_WEIGHT: dict[str, float] = {"critical": 1.0, "high": 1.0, "medium": 0.
 # Tests, docs and CI get fixed along with the code, but breaking them doesn't break it for users.
 SUPPORT_FILE_WEIGHT = 0.25
 
+# The lowest total score for a risk level. A plain bugfix from today scores about 0.25 and a revert 0.95,
+# so one fresh revert or four fresh bugfixes make a place high risk, and time brings it back down.
+_RISK_THRESHOLDS: tuple[tuple[str, float], ...] = (("high", 0.9), ("medium", 0.3))
+
 # A commit that changes more places than this says less about each of them.
 FOCUSED_COMMIT_SPREAD = 5
 
@@ -129,6 +133,11 @@ class FragileSpot:
         return max(scar.detail.authored_at[:10] for scar in self.scars)
 
     @property
+    def risk(self) -> str:
+        """Return how risky it is to change this place: "high", "medium" or "low"."""
+        return risk_level(self.score)
+
+    @property
     def reason(self) -> str:
         """Say in one line what happened here, such as "2 reverts, 1 bugfix"."""
         counts = Counter(scar.detail.invariant.signal_type for scar in self.scars)
@@ -142,6 +151,11 @@ class FragileSpot:
 def severity_of(signal_type: str) -> str:
     """Return how serious a signal is, from "low" to "critical"."""
     return SIGNAL_SEVERITY.get(signal_type, "low")
+
+
+def risk_level(score: float) -> str:
+    """Say how risky a place with this total score is: "high", "medium" or "low"."""
+    return next((level for level, lowest in _RISK_THRESHOLDS if score >= lowest), "low")
 
 
 def is_test_file(file_path: str) -> bool:
