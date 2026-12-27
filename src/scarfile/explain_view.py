@@ -60,7 +60,9 @@ def _summary(report: Report, width: int | None) -> Text:
     title = Text(report.target, style="bold")
     lines = []
     if report.history is None:
-        lines += [title, Text("Nothing broke here in the history that was scanned.")]
+        lines.append(title)
+        if report.is_scanned:
+            lines.append(Text("Nothing broke here in the history that was scanned."))
     else:
         risk = report.history.risk
         lines.append(Text.assemble(title, ": ", (f"{risk} risk", _RISK_STYLES[risk])))

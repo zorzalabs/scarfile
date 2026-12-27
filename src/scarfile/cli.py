@@ -22,7 +22,12 @@ from scarfile.ast_anchor import map_diff_to_symbols
 from scarfile.checker import check_repository
 from scarfile.explain import build_report, fold_report, rules_that_apply
 from scarfile.explain_view import SIGNAL_STYLES, render_report
-from scarfile.git_miner import GitMinerError, mine_repository, resolve_repo_root
+from scarfile.git_miner import (
+    GitMinerError,
+    count_commits_since,
+    mine_repository,
+    resolve_repo_root,
+)
 from scarfile.ignore import IgnoreRules
 from scarfile.ranking import (
     DEFAULT_HALF_LIFE_DAYS,
@@ -125,6 +130,29 @@ def _print_outdated_index() -> None:
             " it was made by another version of scarfile. Run ",
             ("scarfile scan", "bold"),
             " to rebuild it.",
+        )
+    )
+
+
+def _print_index_age(repo_root: Path, db_path: Path) -> None:
+    """Say so if the index doesn't know the newest commits."""
+    with ScarStore(db_path) as store:
+        behind = count_commits_since(
+            repo_root, lambda commit_hash: store.get_commit(commit_hash) is not None
+        )
+    if behind == 0:
+        return
+    missing = (
+        "none of the latest commits are in it"
+        if behind is None
+        else f"it's {behind} commit{'' if behind == 1 else 's'} behind"
+    )
+    err_console.print(
+        Text.assemble(
+            ("Old index:", "bold yellow"),
+            f" {missing}. Run ",
+            ("scarfile scan", "bold"),
+            " to update it.",
         )
     )
 
@@ -735,8 +763,19 @@ def explain(
         _print_missing_index(db_path)
         raise typer.Exit(code=1)
 
-    if is_index_outdated(db_path):
+    if not db_path.exists():
+        err_console.print(
+            Text.assemble(
+                ("No index found:", "bold yellow"),
+                f" {db_path}\nOnly pinned rules are shown. Run ",
+                ("scarfile scan", "bold"),
+                " to see what broke here too.",
+            )
+        )
+    elif is_index_outdated(db_path):
         _print_outdated_index()
+    elif repo_root is not None:
+        _print_index_age(repo_root, db_path)
 
     raw_file = file
     symbol_filter = symbol
@@ -782,7 +821,12 @@ def explain(
             ]
 
     report = build_report(
-        display_target, details, pinned_rules, shown_ids=shown_ids, half_life_days=half_life
+        display_target,
+        details,
+        pinned_rules,
+        shown_ids=shown_ids,
+        is_scanned=db_path.exists(),
+        half_life_days=half_life,
     )
     if not show_all:
         report = fold_report(report, limit=limit)

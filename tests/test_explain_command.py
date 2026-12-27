@@ -6,7 +6,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from git_helpers import commit_file, init_repo
+from git_helpers import commit_file, git, init_repo
 from rich.console import Console
 from typer.testing import CliRunner, Result
 
@@ -82,3 +82,42 @@ def test_colors_can_be_turned_off(
 
     # 32 is green, for the low risk. Bold and dim aren't colors.
     assert ("32m" in output) is not no_color
+
+
+def test_an_up_to_date_index_is_not_mentioned(repo: Path) -> None:
+    assert explain(repo, "src/store.py").stderr == ""
+
+
+def test_explain_says_how_far_the_index_is_behind(repo: Path) -> None:
+    commit_file(repo, "notes.txt", "1\n", "feat: more notes")
+    assert "it's 1 commit behind" in explain(repo, "src/store.py").stderr
+
+    git(repo, "checkout", "-q", "-b", "side", "HEAD~1")
+    commit_file(repo, "side.txt", "1\n", "feat: side")
+    git(repo, "checkout", "-q", "main")
+    git(repo, "merge", "-q", "--no-ff", "-m", "Merge side", "side")
+
+    # The merge and both commits it doesn't know.
+    result = explain(repo, "src/store.py")
+    assert "it's 3 commits behind" in result.stderr
+    assert "scarfile scan" in result.stderr
+    assert result.exit_code == 0
+
+
+def test_explain_says_when_the_index_is_about_another_history(repo: Path) -> None:
+    git(repo, "checkout", "-q", "--orphan", "fresh")
+    git(repo, "commit", "-q", "-m", "Start over")
+
+    assert "none of the latest commits are in it" in explain(repo, "src/store.py").stderr
+
+
+def test_rules_are_shown_without_an_index_but_it_says_so(repo: Path) -> None:
+    CliRunner().invoke(app, ["pin", "src/store.py", "Keep names", "--repo", str(repo)])
+    (repo / ".scarfile" / "scarfile.db").unlink()
+
+    result = explain(repo, "src/store.py")
+
+    assert result.exit_code == 0
+    assert "Keep names" in result.stdout
+    assert "Only pinned rules are shown" in result.stderr
+    assert "scanned" not in result.stdout

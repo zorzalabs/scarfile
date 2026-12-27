@@ -348,6 +348,19 @@ def _has_commits(repo_root: Path) -> bool:
     return result.returncode == 0 and bool(result.stdout.strip())
 
 
+def count_commits_since(repo_root: Path, is_known: Callable[[str], bool]) -> int | None:
+    """Count the commits that came after the newest known one, or return None if none is known.
+
+    Looks for it on the main line only, and not further back than 1,000 commits.
+    """
+    main_line = _run_git(repo_root, ["rev-list", "--first-parent", "-n", "1000", "HEAD"])
+    newest = next((commit for commit in main_line.stdout.split() if is_known(commit)), None)
+    if newest is None:
+        return None
+    count = _run_git(repo_root, ["rev-list", "--count", f"{newest}..HEAD"])
+    return int(count.stdout) if count.returncode == 0 else None
+
+
 def extract_issue_refs(text: str) -> tuple[str, ...]:
     """Extract unique issue references like `#123` or `PROJ-456` from commit text."""
     seen: list[str] = []

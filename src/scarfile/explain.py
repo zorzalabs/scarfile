@@ -55,6 +55,8 @@ class Report:
     rules: tuple[PinnedRule, ...]
     places: tuple[Place, ...]
     hidden_places: tuple[Place, ...] = ()
+    # False if there is no index, so nobody knows whether anything broke.
+    is_scanned: bool = True
 
 
 def build_report(
@@ -63,6 +65,7 @@ def build_report(
     rules: Sequence[PinnedRule],
     *,
     shown_ids: Collection[int | None] | None = None,
+    is_scanned: bool = True,
     half_life_days: float = DEFAULT_HALF_LIFE_DAYS,
     now: datetime | None = None,
 ) -> Report:
@@ -93,6 +96,7 @@ def build_report(
             for symbol in order
             if symbol in listed
         ),
+        is_scanned=is_scanned,
     )
 
 
