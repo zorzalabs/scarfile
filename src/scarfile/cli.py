@@ -18,13 +18,14 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from scarfile.ast_anchor import map_diff_to_symbols
-from scarfile.checker import check_repository
+from scarfile.ast_anchor import extract_symbols, map_diff_to_symbols
+from scarfile.checker import check_repository, read_current_source
 from scarfile.explain import build_report, fold_report, rules_that_apply
 from scarfile.explain_view import SIGNAL_STYLES, render_report
 from scarfile.git_miner import (
     GitMinerError,
     count_commits_since,
+    list_tracked_files,
     mine_repository,
     resolve_repo_root,
 )
@@ -46,7 +47,9 @@ from scarfile.store import (
     ScarStore,
     is_index_outdated,
     normalize_repo_path,
+    symbol_matches,
 )
+from scarfile.suggest import close_matches
 
 app = typer.Typer(
     name="scarfile",
@@ -109,7 +112,7 @@ EXIT_NO_INDEX = 3  # 2 is what Typer uses for wrong arguments.
 
 def _print_error(message: object) -> None:
     # Text keeps square brackets and emoji codes as they are. A plain string would be read as markup.
-    err_console.print(Text.assemble(("Error:", "bold red"), f" {message}"))
+    err_console.print(Text.assemble(("Error:", "bold red"), f" {message}"), soft_wrap=True)
 
 
 def _print_missing_index(db_path: Path) -> None:
@@ -191,6 +194,49 @@ def _resolve_target_file(file_arg: str, repo_root: Path | None) -> str:
             except ValueError:
                 pass
     return normalize_repo_path(file_arg)
+
+
+def _fail_if_unknown(
+    repo_root: Path | None, db_path: Path, file_path: str, symbol: str | None
+) -> None:
+    """Stop with suggestions if a target without scars doesn't exist at all."""
+    if repo_root is not None and (repo_root / file_path).is_dir():
+        _print_error(
+            f"{file_path or '.'} is a directory. To list its most fragile places, run "
+            f"scarfile top --path {file_path or '.'}"
+        )
+        raise typer.Exit(code=1)
+
+    files = set(list_tracked_files(repo_root)) if repo_root is not None else set()
+    stored_symbols: list[str] = []
+    if db_path.exists():
+        with ScarStore(db_path) as store:
+            files |= store.get_known_files()
+            stored_symbols = [
+                detail.invariant.symbol_id for detail in store.get_invariants_for_file(file_path)
+            ]
+    on_disk = repo_root is not None and (repo_root / file_path).exists()
+    if file_path not in files and not on_disk:
+        _print_unknown("file", file_path, close_matches(file_path, files, separator="/"))
+        raise typer.Exit(code=1)
+    if symbol is None:
+        return
+
+    source = read_current_source(repo_root, file_path) if repo_root is not None else None
+    symbols = {info.symbol_id for info in extract_symbols(source or "", file_path)}
+    symbols |= {symbol_id for symbol_id in stored_symbols if symbol_id}
+    # Without any symbols, the language isn't supported, so there is no telling.
+    if symbols and not any(symbol_matches(known, file_path, symbol) for known in symbols):
+        names = [known.partition("::")[2] for known in symbols]
+        _print_unknown(f"symbol in {file_path}", symbol, close_matches(symbol, names, separator="."))
+        raise typer.Exit(code=1)
+
+
+def _print_unknown(kind: str, name: str, suggestions: list[str]) -> None:
+    message = f"There is no {kind} called {name}."
+    if suggestions:
+        message += f" Did you mean {' or '.join(suggestions)}?"
+    _print_error(message)
 
 
 def _format_signal(signal_type: str) -> Text:
@@ -781,6 +827,8 @@ def explain(
     symbol_filter = symbol
     if "::" in file and symbol_filter is None:
         raw_file, symbol_filter = file.split("::", 1)
+    elif symbol is not None and "::" in symbol:
+        symbol_filter = symbol.split("::", 1)[1]
 
     target_file = _resolve_target_file(raw_file, repo_root)
     display_target = f"{target_file}::{symbol_filter}" if symbol_filter else target_file
@@ -831,6 +879,11 @@ def explain(
     if not show_all:
         report = fold_report(report, limit=limit)
     if not report.places and not report.rules:
+        if not details:
+            _fail_if_unknown(repo_root, db_path, target_file, symbol_filter)
+        elif shown_ids is not None:
+            console.print(Text.assemble("No matching scars for ", (display_target, "bold"), "."))
+            return
         console.print(
             Text.assemble(("No scars recorded for", "green"), " ", (display_target, "bold"), ".")
         )

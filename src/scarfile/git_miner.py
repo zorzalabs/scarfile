@@ -348,6 +348,11 @@ def _has_commits(repo_root: Path) -> bool:
     return result.returncode == 0 and bool(result.stdout.strip())
 
 
+def list_tracked_files(repo_root: Path) -> list[str]:
+    """Return every file in the git index, relative to the repository root."""
+    return [path for path in _run_git(repo_root, ["ls-files", "-z"]).stdout.split("\0") if path]
+
+
 def count_commits_since(repo_root: Path, is_known: Callable[[str], bool]) -> int | None:
     """Count the commits that came after the newest known one, or return None if none is known.
 

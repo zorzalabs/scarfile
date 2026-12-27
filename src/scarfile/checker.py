@@ -72,7 +72,8 @@ class CheckResult:
         return bool(self.warnings)
 
 
-def _read_current_source(repo_root: Path, file_path: str, *, staged: bool) -> str | None:
+def read_current_source(repo_root: Path, file_path: str, *, staged: bool = False) -> str | None:
+    """Return a file's text from the index or the disk, or None if it's missing or binary."""
     if staged:
         staged_content = get_staged_file(repo_root, file_path)
         if staged_content is not None:
@@ -143,7 +144,7 @@ def check_repository(
     try:
         for file_path in sorted(file_hunks):
             hunk_ranges = file_hunks[file_path]
-            source = _read_current_source(repo_root, file_path, staged=staged)
+            source = read_current_source(repo_root, file_path, staged=staged)
 
             touched_symbol_ids: list[str] = []
             if source is not None and hunk_ranges:

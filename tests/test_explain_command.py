@@ -121,3 +121,61 @@ def test_rules_are_shown_without_an_index_but_it_says_so(repo: Path) -> None:
     assert "Keep names" in result.stdout
     assert "Only pinned rules are shown" in result.stderr
     assert "scanned" not in result.stdout
+
+
+@pytest.mark.parametrize("target", ["store.py", "src/stroe.py", "SRC/Store.py", "lib/store.py"])
+def test_a_wrong_path_gets_a_suggestion(repo: Path, target: str) -> None:
+    result = explain(repo, target)
+
+    # macOS and Windows find the file whatever the case.
+    if (repo / target).exists():
+        pytest.skip("the file system ignores case")
+    assert result.exit_code == 1
+    assert f"no file called {target}. Did you mean src/store.py?" in result.stderr
+    assert result.stdout == ""
+
+
+@pytest.mark.parametrize("symbol", ["Store.laod", "store.load", "Shop.load", "laod"])
+def test_a_wrong_symbol_gets_a_suggestion(repo: Path, symbol: str) -> None:
+    result = explain(repo, f"src/store.py::{symbol}")
+
+    assert result.exit_code == 1
+    assert f"called {symbol}. Did you mean Store.load" in result.stderr
+
+
+def test_nothing_similar_means_no_suggestion(repo: Path) -> None:
+    result = explain(repo, "zzz.rs")
+
+    assert result.exit_code == 1
+    assert "Did you mean" not in result.stderr
+
+
+@pytest.mark.parametrize("target", ["notes.txt", "notes.txt::load", "src/store.py::helper", "new.py"])
+def test_a_target_that_exists_without_scars_is_fine(repo: Path, target: str) -> None:
+    (repo / "new.py").write_text("x = 1\n", encoding="utf-8")
+
+    result = explain(repo, target)
+
+    assert result.exit_code == 0
+    assert "No scars recorded for" in result.stdout
+
+
+def test_a_deleted_file_is_still_known(repo: Path) -> None:
+    git(repo, "rm", "-q", "notes.txt")
+
+    assert "No scars recorded for" in explain(repo, "notes.txt").stdout
+
+
+def test_a_directory_points_to_top(repo: Path) -> None:
+    result = explain(repo, "src")
+
+    assert result.exit_code == 1
+    assert "scarfile top --path src" in result.stderr
+
+
+def test_a_filter_without_matches_says_so(repo: Path) -> None:
+    assert "No matching scars" in explain(repo, "src/store.py", "--signal", "revert").stdout
+
+
+def test_a_full_symbol_id_works_as_the_second_argument(repo: Path) -> None:
+    assert "Store.load" in explain(repo, "src/store.py", "src/store.py::Store.load").stdout

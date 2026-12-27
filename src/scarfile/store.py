@@ -528,6 +528,11 @@ class ScarStore:
             scanned_at=row["scanned_at"],
         )
 
+    def get_known_files(self) -> set[str]:
+        """Return the current path of every file that a scanned commit changed."""
+        rows = self._conn.execute("SELECT files_changed FROM commits").fetchall()
+        return {path for row in rows for path in json.loads(row["files_changed"])}
+
     def get_invariants_for_file(
         self,
         file_path: str,

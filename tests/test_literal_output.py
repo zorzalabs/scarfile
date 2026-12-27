@@ -69,7 +69,9 @@ def test_explain_shows_commit_titles_and_rules_as_written(repo: Path, text: str)
 def test_explain_shows_the_file_name_as_written(repo: Path, text: str) -> None:
     name = f"get{text}.py".replace("/", "")
     _scan(repo)
-    assert name in _run(repo, "explain", name).output
+    unknown = CliRunner().invoke(app, ["explain", name, "--repo", str(repo)])
+    assert unknown.exit_code == 1
+    assert name in unknown.stderr
 
     _run(repo, "pin", name, "Keep it")
     output = _run(repo, "explain", name).output
