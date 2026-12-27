@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import re
 import sys
 from datetime import UTC, datetime, timedelta
@@ -126,6 +127,11 @@ def _print_outdated_index() -> None:
             " to rebuild it.",
         )
     )
+
+
+def _text_width() -> int | None:
+    """Return the width to wrap at, or None when the output goes to a file or another program."""
+    return console.width if console.is_terminal or "COLUMNS" in os.environ else None
 
 
 def _facts(rows: dict[str, object]) -> Text:
@@ -785,7 +791,7 @@ def explain(
             Text.assemble(("No scars recorded for", "green"), " ", (display_target, "bold"), ".")
         )
         return
-    console.print(render_report(report, width=console.width, scores=scores), soft_wrap=True)
+    console.print(render_report(report, width=_text_width(), scores=scores), soft_wrap=True)
 
 
 @app.command()
