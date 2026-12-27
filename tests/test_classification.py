@@ -11,7 +11,7 @@ from scarfile.git_miner import classify_commit_message, is_noise_commit
 
 # 50 commits each from gin, Flask and ripgrep: 30 picked at random and 20 at random from subjects
 # with words like "fix", "wrong" or "avoid". `scar` is true when the commit repairs, reverts or works
-# around something broken in code, tests or CI. Text fixes, features and cleanups are false.
+# around something broken in code, tests or CI. Text and typing fixes, features and cleanups are false.
 LABELLED_COMMITS = Path(__file__).parent / "data" / "commit_messages.json"
 
 
@@ -196,3 +196,54 @@ def test_docs_type_or_scope_is_not_a_scar(prefix: str) -> None:
 
 def test_other_scopes_are_still_scars() -> None:
     assert _is_scar_in_code("fix(docserver): escape newlines")
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        # All from Flask.
+        "fix typing",
+        "fix mypy finding",
+        "fix mypy findings",
+        "fix mypy finding with new werkzeug endpoint type",
+        "fix pyright type errors",
+        "fix jinja_loader annotation",
+        "fix annotation for select_jinja_autoescape (#5808)",
+        "fix type hint for `cli_runner.invoke`",
+        "type hint fix for flask.send_file",
+        "Fix typing on `app.session_interface`",
+        "Fix typing of jinja decorators (#4109)",
+        "Fix type annotation for `before_request` and `before_app_request` decorators",
+        "fix: missing type annotations",
+    ],
+)
+def test_fixing_types_for_the_type_checker_is_not_a_scar(subject: str) -> None:
+    assert not _is_scar_in_code(subject)
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        # From Flask and gin. The first one broke the import on Python 3.6.0.
+        "fix typing that wasn't available in Python 3.6.0",
+        "Fix typing import issues",
+        "fix data types in after_request test",
+        "fix(binding): report the real type in the plain binding error (#5023)",
+        "fix type annotation parser",
+        "Fix resolving type hints",
+        "fix lock order and type hints",
+        "fix crash with type hints",
+        'Revert "fix typing"',
+    ],
+)
+def test_fixing_code_that_handles_types_is_still_a_scar(subject: str) -> None:
+    assert _is_scar_in_code(subject)
+
+
+def test_a_typing_fix_that_stops_a_crash_is_still_a_scar() -> None:
+    assert _is_scar_in_code("fix typing", "The import crashed on Python 3.6.")
+
+
+@pytest.mark.parametrize("subject", ["fix typing in the search box", "fix annotation for ingress"])
+def test_typing_and_annotations_outside_python_are_still_scars(subject: str) -> None:
+    assert _is_scar({"subject": subject, "body": "", "files": ["src/search.ts", "ingress.yaml"]})

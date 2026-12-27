@@ -193,7 +193,7 @@ def test_skipped_commits_and_files_are_counted_by_reason(tmp_path: Path) -> None
 
     result = mine_repository(repo, ignore=IgnoreRules(["examples/"]))
 
-    assert result.skipped_commits == {"bots": 1, "docs or formatting": 1}
+    assert result.skipped_commits == {"bots": 1, "docs, typing or formatting": 1}
     # Each file counts once, however many commits touched it.
     assert result.skipped_files == {"lock files": 2, "ignored files": 1}
 
@@ -204,7 +204,7 @@ def test_scan_says_what_it_skipped(tmp_path: Path) -> None:
     result = CliRunner().invoke(app, ["scan", str(repo), "-x", "examples/"])
 
     assert result.exit_code == 0, result.output
-    assert "2 commits (docs or formatting: 1, bots: 1)" in result.output
+    assert "2 commits (docs, typing or formatting: 1, bots: 1)" in result.output
     assert "3 files (lock files: 2, ignored files: 1)" in result.output
 
 

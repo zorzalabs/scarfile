@@ -93,7 +93,7 @@
   {"repo": "flask", "commit": "428d9430bc69", "scar": false, "subject": "Fix command-line formatting", "body": "", "files": ["docs/patterns/packages.rst"]},
   {"repo": "flask", "commit": "128bc76af0f6", "scar": true, "subject": "Revert \"make external_url_handler example py3 compliant\"", "body": "", "files": ["flask/helpers.py"]},
   {"repo": "flask", "commit": "b9c22672724e", "scar": false, "subject": "fix tests link", "body": "", "files": ["README.rst"]},
-  {"repo": "flask", "commit": "ecc057dd4857", "scar": true, "subject": "fix jinja_loader annotation", "body": "", "files": ["CHANGES.rst", "src/flask/sansio/scaffold.py"]},
+  {"repo": "flask", "commit": "ecc057dd4857", "scar": false, "subject": "fix jinja_loader annotation", "body": "", "files": ["CHANGES.rst", "src/flask/sansio/scaffold.py"]},
   {"repo": "flask", "commit": "4f01c68a4bca", "scar": false, "subject": "fix issue link", "body": "", "files": ["CHANGES.rst"]},
   {"repo": "flask", "commit": "bbe58a4944d6", "scar": false, "subject": "Update errorhandling.rst (#2074)", "body": "", "files": ["docs/errorhandling.rst"]},
   {"repo": "flask", "commit": "7a5e8ef38e0f", "scar": false, "subject": "Fix broken link (#2202)", "body": "", "files": ["docs/patterns/distribute.rst"]},

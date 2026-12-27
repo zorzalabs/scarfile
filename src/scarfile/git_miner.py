@@ -107,6 +107,24 @@ _TEXT_FIX_RE = re.compile(
     r"|\b(?:typo|comment|docs?|documentation|docstring)\s+fix(?:es)?\b",
     re.IGNORECASE,
 )
+# "Fix typing", "fix mypy findings", "fix type hint for send_file". As above, it has to be the whole object
+# of the fix: "fix type annotation parser" is about code, and so is "fix typing that Python 3.6 lacks".
+_FIX_OBJECT = (
+    r"\bfix(?:es|ed|ing)?:?\s+"
+    r"(?:(?!(?:and|by|for|from|in|of|on|to|when|with)\b|(?!missing\b)\w+ing\b)[^\s:,;]+\s+){0,3}"
+)
+_FIX_OBJECT_END = r"(?=\s*(?:$|[.:(]|(?:about|for|in|of|on|with)\b))"
+_TYPING_FIX_RE = re.compile(
+    _FIX_OBJECT + r"(?:type[- ](?:hint(?:s|ing)?|annotations?)|typings"
+    r"|(?:mypy|(?:based)?pyright|pytype)(?:\s+(?:strict|type|typing))?"
+    r"\s+(?:complaint|error|failure|finding|issue|warning)s?)" + _FIX_OBJECT_END
+    + r"|\b(?:typing|type[- ](?:hint|annotation)s?)\s+fix(?:es)?\b",
+    re.IGNORECASE,
+)
+# Elsewhere, "typing" can be about a keyboard and an "annotation" can change what the code does.
+_PYTHON_TYPING_FIX_RE = re.compile(
+    _FIX_OBJECT + r"(?:typing(?:\s+(?:error|issue)s?)?|annotations?)" + _FIX_OBJECT_END, re.IGNORECASE
+)
 _REAL_BUG_GUARD_RE = re.compile(
     r"\b(?:crash(?:es|ed|ing)?|panic(?:s|ked)?|memory\s+leak|segfault|"
     r"null\s+pointer|off[- ]by[- ]one|edge[- ]?case|corrupt(?:ion|ed)?|"
@@ -415,13 +433,20 @@ def _is_doc_file(file_path: str) -> bool:
     return stem in _DOC_FILE_BASENAMES and p.suffix == ""
 
 
+def _only_fixes_typing(subject: str, files: Sequence[str]) -> bool:
+    if _TYPING_FIX_RE.search(subject):
+        return True
+    has_python = any(file_path.endswith((".py", ".pyi")) for file_path in files)
+    return has_python and _PYTHON_TYPING_FIX_RE.search(subject) is not None
+
+
 def is_noise_commit(
     subject: str,
     body: str,
     canonical_files: Sequence[str],
     classification: SignalClassification,
 ) -> bool:
-    """Return True for pure typo, formatting, or docs-only commits."""
+    """Return True for pure typo, formatting, typing, or docs-only commits."""
     if canonical_files and all(_is_doc_file(f) for f in canonical_files):
         return True
 
@@ -433,6 +458,13 @@ def is_noise_commit(
         classification.primary_signal in ("bugfix", "regression")
         and _TEXT_FIX_RE.search(subject)
         and not _REAL_BUG_GUARD_RE.search(subject)
+    ):
+        return True
+
+    if (
+        classification.primary_signal == "bugfix"
+        and _only_fixes_typing(subject, canonical_files)
+        and not _REAL_BUG_GUARD_RE.search(f"{subject}\n{body}")
     ):
         return True
 
@@ -743,7 +775,7 @@ def mine_repository(
         if not scar_files:
             continue
         if is_noise_commit(subject, body, scar_files, classification):
-            skipped_commits["docs or formatting"] += 1
+            skipped_commits["docs, typing or formatting"] += 1
             continue
 
         summary = _build_invariant_summary(subject, classification)
