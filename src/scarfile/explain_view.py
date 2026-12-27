@@ -8,7 +8,7 @@ from rich.cells import cell_len
 from rich.console import Console
 from rich.text import Text
 
-from scarfile.explain import Place, Report
+from scarfile.explain import CommitReport, Place, Report
 from scarfile.ranking import RankedScar
 from scarfile.store import PinnedRule
 
@@ -37,6 +37,39 @@ def render_report(report: Report, *, width: int | None = None, scores: bool = Fa
     blocks.extend(_place(place, width, scores=scores) for place in report.places)
     if hint := _hidden(report):
         blocks.append(_hanging(Text(""), Text(hint, style="dim"), width))
+    return Text("\n\n").join(blocks)
+
+
+def render_commit(report: CommitReport, *, width: int | None = None, scores: bool = False) -> Text:
+    """Lay out what one commit was about and where it left scars."""
+    commit = report.commit
+    title = _hanging(
+        Text.assemble((commit.commit_hash[:8], "bold"), "  "), Text(commit.subject, "bold"), width
+    )
+    facts = f"{commit.authored_at[:10]} by {commit.author_name}"
+    if not report.scars:
+        reason = Text("It left no scars, so scarfile doesn't see it as a fix or it was skipped.")
+        return Text("\n\n").join([Text("\n").join([title, Text(facts)]), reason])
+
+    signal = report.scars[0].detail.invariant.signal_type
+    facts_line = Text.assemble(f"{facts}, ", (signal.replace("_", " "), SIGNAL_STYLES.get(signal, "")))
+    blocks = [Text("\n").join([title, facts_line])]
+    if commit.body:
+        lines = commit.body.splitlines()
+        blocks.append(
+            Text("\n").join(_hanging(Text("  "), Text(line), width) if line else Text() for line in lines)
+        )
+
+    places = [Text("Scars", style="bold")]
+    for scar in report.scars:
+        inv = scar.detail.invariant
+        line = _hanging(Text("  "), Text(inv.symbol_id or inv.file_path, "magenta"), width)
+        places.append(line)
+        if scores:
+            places.append(_hanging(Text("    "), Text(scar.score.breakdown, style="dim"), width))
+    if report.hidden_scars:
+        places.append(Text(f"  and {report.hidden_scars} more. Add --all to see them.", style="dim"))
+    blocks.append(Text("\n").join(places))
     return Text("\n\n").join(blocks)
 
 

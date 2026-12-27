@@ -12,6 +12,7 @@ from typer.testing import CliRunner, Result
 
 from scarfile import cli
 from scarfile.cli import app
+from scarfile.store import DEFAULT_DB_RELATIVE_PATH, CommitRecord, ScarStore
 
 LONG_TITLE = "fix: keep the spaces around names, because the export needs them and the import can't guess"
 
@@ -179,3 +180,51 @@ def test_a_filter_without_matches_says_so(repo: Path) -> None:
 
 def test_a_full_symbol_id_works_as_the_second_argument(repo: Path) -> None:
     assert "Store.load" in explain(repo, "src/store.py", "src/store.py::Store.load").stdout
+
+
+def fix_hash(repo: Path) -> str:
+    return git(repo, "log", "--format=%H", "--grep=keep the spaces")
+
+
+@pytest.mark.parametrize("length", [7, 12, 40])
+def test_a_commit_shows_its_message_and_where_it_left_scars(repo: Path, length: int) -> None:
+    result = explain(repo, fix_hash(repo)[:length].upper())
+
+    assert result.exit_code == 0, result.output
+    assert LONG_TITLE in result.stdout
+    assert "by Test Author, bugfix" in result.stdout
+    assert "The export broke in 2.1." in result.stdout
+    assert "src/store.py::Store.load" in result.stdout
+
+
+def test_a_commit_without_scars_says_so(repo: Path) -> None:
+    output = explain(repo, git(repo, "rev-parse", "HEAD")).stdout
+
+    assert "feat: add notes" in output
+    assert "left no scars" in output
+
+
+def test_an_unknown_commit_is_an_error(repo: Path) -> None:
+    result = explain(repo, "0123abc")
+
+    assert result.exit_code == 1
+    assert "no file or scanned commit called 0123abc" in result.stderr
+
+
+def test_a_hash_that_fits_two_commits_is_an_error(repo: Path) -> None:
+    with ScarStore(repo / DEFAULT_DB_RELATIVE_PATH) as store:
+        for last in "12":
+            store.upsert_commit(CommitRecord("abcdef0" + last * 33, "A", "a@b.c", "2026-01-01", "x"))
+
+    assert "fits 2 commits" in explain(repo, "abcdef0").stderr
+    assert explain(repo, "abcdef01").exit_code == 0
+
+
+def test_a_file_named_like_a_hash_is_still_a_file(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = fix_hash(repo)[:7]
+    (repo / name).write_text("x", encoding="utf-8")
+    monkeypatch.chdir(repo)
+
+    assert "No scars recorded for" in explain(repo, name).stdout

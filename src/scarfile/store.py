@@ -528,6 +528,15 @@ class ScarStore:
             scanned_at=row["scanned_at"],
         )
 
+    def find_commits(self, prefix: str) -> list[CommitRecord]:
+        """Return the commits whose hash starts with `prefix`, which must be hexadecimal."""
+        rows = self._conn.execute(
+            "SELECT commit_hash FROM commits WHERE commit_hash LIKE ? ORDER BY commit_hash",
+            (f"{prefix.lower()}%",),
+        ).fetchall()
+        commits = [self.get_commit(row["commit_hash"]) for row in rows]
+        return [commit for commit in commits if commit is not None]
+
     def get_known_files(self) -> set[str]:
         """Return the current path of every file that a scanned commit changed."""
         rows = self._conn.execute("SELECT files_changed FROM commits").fetchall()

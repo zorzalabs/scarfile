@@ -16,6 +16,7 @@ from scarfile.ranking import (
     rank_spots,
 )
 from scarfile.store import (
+    CommitRecord,
     InvariantDetail,
     PinnedRule,
     canonicalize_symbol_id,
@@ -57,6 +58,46 @@ class Report:
     hidden_places: tuple[Place, ...] = ()
     # False if there is no index, so nobody knows whether anything broke.
     is_scanned: bool = True
+
+
+@dataclass(frozen=True)
+class CommitReport:
+    """What one commit was about, and the scars it left, most important first."""
+
+    commit: CommitRecord
+    scars: tuple[RankedScar, ...]
+    hidden_scars: int = 0
+
+
+def build_commit_report(
+    commit: CommitRecord,
+    details: Sequence[InvariantDetail],
+    *,
+    half_life_days: float = DEFAULT_HALF_LIFE_DAYS,
+    now: datetime | None = None,
+) -> CommitReport:
+    """Collect what `explain <commit>` shows.
+
+    `details` are all scars of the repository, because the other fixes of a place count for its score.
+    """
+    ranked = rank_scars(details, half_life_days=half_life_days, now=now)
+    # Hotspots are about several commits, not this one.
+    return CommitReport(
+        commit,
+        tuple(
+            scar
+            for scar in ranked
+            if scar.detail.invariant.commit_hash == commit.commit_hash
+            and scar.detail.invariant.signal_type != "hotspot"
+        ),
+    )
+
+
+def fold_commit_report(report: CommitReport, *, limit: int | None = None) -> CommitReport:
+    """Keep only the most important scars of a commit."""
+    shown = limit or SCARS_SHOWN_FOR_ONE_PLACE
+    hidden = max(0, len(report.scars) - shown)
+    return replace(report, scars=report.scars[:shown], hidden_scars=hidden)
 
 
 def build_report(

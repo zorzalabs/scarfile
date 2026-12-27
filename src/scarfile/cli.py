@@ -20,8 +20,14 @@ from rich.text import Text
 
 from scarfile.ast_anchor import extract_symbols, map_diff_to_symbols
 from scarfile.checker import check_repository, read_current_source
-from scarfile.explain import build_report, fold_report, rules_that_apply
-from scarfile.explain_view import SIGNAL_STYLES, render_report
+from scarfile.explain import (
+    build_commit_report,
+    build_report,
+    fold_commit_report,
+    fold_report,
+    rules_that_apply,
+)
+from scarfile.explain_view import SIGNAL_STYLES, render_commit, render_report
 from scarfile.git_miner import (
     GitMinerError,
     count_commits_since,
@@ -217,7 +223,8 @@ def _fail_if_unknown(
             ]
     on_disk = repo_root is not None and (repo_root / file_path).exists()
     if file_path not in files and not on_disk:
-        _print_unknown("file", file_path, close_matches(file_path, files, separator="/"))
+        kind = "file or scanned commit" if _COMMIT_RE.fullmatch(file_path) else "file"
+        _print_unknown(kind, file_path, close_matches(file_path, files, separator="/"))
         raise typer.Exit(code=1)
     if symbol is None:
         return
@@ -741,11 +748,28 @@ def check(
         raise typer.Exit(code=EXIT_WARNINGS_FOUND)
 
 
+_COMMIT_RE = re.compile(r"[0-9a-f]{7,40}", re.IGNORECASE)
+
+
+def _find_commit(name: str, repo_root: Path | None, db_path: Path) -> CommitRecord | None:
+    """Return the indexed commit called `name`, or None if it's the name of something else."""
+    if not _COMMIT_RE.fullmatch(name) or not db_path.exists():
+        return None
+    if repo_root is not None and Path(name).exists():
+        return None
+    with ScarStore(db_path) as store:
+        commits = store.find_commits(name)
+    if len(commits) > 1:
+        _print_error(f"{name} fits {len(commits)} commits. Use more characters of the hash.")
+        raise typer.Exit(code=1)
+    return commits[0] if commits else None
+
+
 @app.command()
 def explain(
     file: Annotated[
         str,
-        typer.Argument(help="File path (or `<file>::<symbol>`) to explain."),
+        typer.Argument(help="File, `<file>::<symbol>`, or the hash of a commit to explain."),
     ],
     symbol: Annotated[
         str | None,
@@ -787,7 +811,7 @@ def explain(
     half_life: HalfLifeOption = DEFAULT_HALF_LIFE_DAYS,
     scores: ScoresOption = False,
 ) -> None:
-    """Display mined fragility invariants and pinned rules for a file or symbol."""
+    """Show what broke in a file or symbol and which rules apply, or what one commit fixed."""
     repo_root: Path | None = None
     try:
         repo_root = resolve_repo_root(repo)
@@ -822,6 +846,19 @@ def explain(
         _print_outdated_index()
     elif repo_root is not None:
         _print_index_age(repo_root, db_path)
+
+    commit = _find_commit(file, repo_root, db_path)
+    if commit is not None:
+        with ScarStore(db_path) as store:
+            commit_report = build_commit_report(
+                commit, store.get_all_invariants(), half_life_days=half_life
+            )
+        if not show_all:
+            commit_report = fold_commit_report(commit_report, limit=limit)
+        console.print(
+            render_commit(commit_report, width=_text_width(), scores=scores), soft_wrap=True
+        )
+        return
 
     raw_file = file
     symbol_filter = symbol

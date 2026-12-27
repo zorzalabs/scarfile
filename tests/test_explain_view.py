@@ -7,9 +7,15 @@ from textwrap import dedent
 import pytest
 from scar_helpers import NOW, scar
 
-from scarfile.explain import build_report, fold_report, rules_that_apply
-from scarfile.explain_view import render_report
-from scarfile.store import InvariantDetail, PinnedRule
+from scarfile.explain import (
+    build_commit_report,
+    build_report,
+    fold_commit_report,
+    fold_report,
+    rules_that_apply,
+)
+from scarfile.explain_view import render_commit, render_report
+from scarfile.store import CommitRecord, InvariantDetail, PinnedRule
 
 SCARS = [
     scar("aaaaaaaa1", symbol="Cache.get", days_old=3, subject="fix: return a copy of the cached entry"),
@@ -175,3 +181,35 @@ def test_a_symbol_gets_the_rules_check_would_apply(symbol: str | None, expected:
     ]
 
     assert [rule.id for rule in rules_that_apply(rules, "app.py", symbol)] == expected
+
+
+COMMIT = CommitRecord(
+    "bbbbbbbb2",
+    "Ada",
+    "ada@example.com",
+    "2026-11-16T00:00:00+00:00",
+    'Revert "perf: read the entry before taking the lock, which saves a few microseconds"',
+    "This reverts commit 0123abc.\n\nTwo requests could see a half-written entry, and the second one crashed.",
+)
+
+
+def test_a_commit() -> None:
+    assert render_commit(build_commit_report(COMMIT, SCARS, now=NOW), width=80).plain == layout("""
+        bbbbbbbb  Revert "perf: read the entry before taking the lock, which saves a few
+                  microseconds"
+        2026-11-16 by Ada, revert
+
+          This reverts commit 0123abc.
+
+          Two requests could see a half-written entry, and the second one crashed.
+
+        Scars
+          app.py::Cache.get
+    """)
+
+
+def test_a_commit_with_many_scars_is_folded() -> None:
+    scars = [scar("bbbbbbbb2", symbol=f"f{number}") for number in range(15)]
+    report = fold_commit_report(build_commit_report(COMMIT, scars, now=NOW))
+
+    assert render_commit(report).plain.endswith("  and 5 more. Add --all to see them.")
