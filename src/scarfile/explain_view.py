@@ -1,0 +1,122 @@
+"""Turn an explain report into text for the terminal."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from rich.cells import cell_len
+from rich.console import Console
+from rich.text import Text
+
+from scarfile.explain import Place, Report
+from scarfile.ranking import RankedScar
+from scarfile.store import PinnedRule
+
+SIGNAL_STYLES: dict[str, str] = {
+    "pinned": "bold white on red",
+    "revert": "bold red",
+    "regression": "red",
+    "race_condition": "bold magenta",
+    "hotfix": "bold yellow",
+    "workaround": "yellow",
+    "hotspot": "bold dark_orange",
+    "bugfix": "cyan",
+}
+
+_RISK_STYLES: dict[str, str] = {"high": "bold red", "medium": "bold yellow", "low": "bold green"}
+
+
+_MIN_BODY_WIDTH = 24
+
+
+def render_report(report: Report, *, width: int | None = None, scores: bool = False) -> Text:
+    """Lay out a report. Lines wrap at `width`, or never if it's None."""
+    blocks = [_summary(report, width)]
+    if report.rules:
+        blocks.append(_rules(report.rules, width))
+    blocks.extend(_place(place, width, scores=scores) for place in report.places)
+    return Text("\n\n").join(blocks)
+
+
+def _hanging(prefix: Text, body: Text, width: int | None) -> Text:
+    """Put `body` after `prefix`, and indent the lines it wraps to by the same amount."""
+    if width is None:
+        return prefix + body
+    indent = cell_len(prefix.plain)
+    if indent and width - indent < _MIN_BODY_WIDTH:
+        # Too narrow for two columns, so the body goes below the prefix.
+        prefix.rstrip()
+        indent = 4
+        prefix = prefix + Text("\n" + " " * indent) if prefix else Text(" " * indent)
+    lines = body.wrap(Console(width=width), max(1, width - indent))
+    for line in lines:
+        line.rstrip()
+    return prefix + Text("\n" + " " * indent).join(lines)
+
+
+def _summary(report: Report, width: int | None) -> Text:
+    title = Text(report.target, style="bold")
+    lines = []
+    if report.history is None:
+        lines += [title, Text("Nothing broke here in the history that was scanned.")]
+    else:
+        risk = report.history.risk
+        lines.append(Text.assemble(title, ": ", (f"{risk} risk", _RISK_STYLES[risk])))
+        count = len(report.history.scars)
+        times = "once" if count == 1 else f"{count} times"
+        lines.append(
+            Text(
+                f"Broke {times}, last on {report.history.last_date}: {report.history.reason}."
+                if count > 1
+                else f"Broke {times}, on {report.history.last_date}: {report.history.reason}."
+            )
+        )
+    if report.rules:
+        count = len(report.rules)
+        lines.append(Text(f"{count} pinned rule{'' if count == 1 else 's'} to keep."))
+    return Text("\n").join(_hanging(Text(""), line, width) for line in lines)
+
+
+def _rules(rules: Sequence[PinnedRule], width: int | None) -> Text:
+    lines = [Text("Pinned rules", style="bold")]
+    for rule in rules:
+        where = rule.symbol_id.partition("::")[2] or "Whole file"
+        body = Text.assemble((where, "magenta"), f": {rule.rule}")
+        lines.append(_hanging(Text.assemble("  ", (rule.id, "dim"), "  "), body, width))
+    return Text("\n").join(lines)
+
+
+def _place(place: Place, width: int | None, *, scores: bool) -> Text:
+    heading = Text(place.name, style="bold magenta")
+    facts = []
+    if place.is_hotspot:
+        facts.append("hotspot")
+    if place.history is not None:
+        facts += [place.history.reason, f"last {place.history.last_date}"]
+    lines = [_hanging(Text(""), Text.assemble(heading, ("  " + ", ".join(facts), "")), width)]
+
+    signals = {scar.detail.invariant.signal_type for scar in place.scars}
+    # The heading already says so if all of them are plain bugfixes.
+    signal_width = 0 if signals <= {"bugfix"} else max(len(signal) for signal in signals)
+    for scar in place.scars:
+        lines.append(_scar(scar, width, signal_width=signal_width, scores=scores))
+    return Text("\n").join(lines)
+
+
+def _scar(scar: RankedScar, width: int | None, *, signal_width: int, scores: bool) -> Text:
+    inv = scar.detail.invariant
+    prefix = Text.assemble(
+        "  ", (inv.commit_hash[:8], "dim"), "  ", (scar.detail.authored_at[:10], "dim"), "  "
+    )
+    if signal_width:
+        name = inv.signal_type.replace("_", " ").ljust(signal_width)
+        prefix.append(name, style=SIGNAL_STYLES.get(inv.signal_type, "white")).append("  ")
+    is_hotspot = inv.signal_type == "hotspot"
+    title = Text(inv.summary if is_hotspot else scar.detail.commit_subject)
+    line = _hanging(prefix, title, width)
+    if scores:
+        indent = Text(" " * cell_len(prefix.plain))
+        line = Text("\n").join(
+            [line, _hanging(indent, Text(scar.score.breakdown, style="dim"), width)]
+        )
+    return line

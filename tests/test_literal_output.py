@@ -72,7 +72,9 @@ def test_explain_shows_the_file_name_as_written(repo: Path, text: str) -> None:
     assert name in _run(repo, "explain", name).output
 
     _run(repo, "pin", name, "Keep it")
-    assert f"Pinned Rules for {name}" in _run(repo, "explain", name).output
+    output = _run(repo, "explain", name).output
+    assert output.startswith(name)
+    assert "Keep it" in output
 
 
 def test_check_shows_commit_titles_and_rules_as_written(repo: Path, text: str) -> None:

@@ -48,7 +48,8 @@ def test_absolute_paths_work_from_anywhere(
 
     output = _run("explain", str(repo / "src" / "app.py"), "--repo", str(repo)).output
 
-    assert "src/app.py::f" in output
+    assert output.startswith("src/app.py: ")
+    assert "fix: wrong number" in output
 
 
 def test_mcp_accepts_absolute_paths(repo: Path) -> None:

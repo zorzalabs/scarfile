@@ -19,20 +19,21 @@ from rich.text import Text
 
 from scarfile.ast_anchor import map_diff_to_symbols
 from scarfile.checker import check_repository
+from scarfile.explain import build_report
+from scarfile.explain_view import SIGNAL_STYLES, render_report
 from scarfile.git_miner import GitMinerError, mine_repository, resolve_repo_root
 from scarfile.ignore import IgnoreRules
 from scarfile.ranking import (
     DEFAULT_HALF_LIFE_DAYS,
     FragileSpot,
-    RankedScar,
     is_since,
-    rank_scars,
     rank_spots,
 )
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
     DEFAULT_RULES_RELATIVE_PATH,
     CommitRecord,
+    InvariantDetail,
     InvariantRecord,
     PinnedRule,
     RuleStore,
@@ -98,17 +99,6 @@ TOP_SPOTS_IN_SCAN = 5
 
 EXIT_WARNINGS_FOUND = 1
 EXIT_NO_INDEX = 3  # 2 is what Typer uses for wrong arguments.
-
-SIGNAL_STYLES: dict[str, str] = {
-    "pinned": "bold white on red",
-    "revert": "bold red",
-    "regression": "red",
-    "race_condition": "bold magenta",
-    "hotfix": "bold yellow",
-    "workaround": "yellow",
-    "hotspot": "bold dark_orange",
-    "bugfix": "cyan",
-}
 
 
 def _print_error(message: object) -> None:
@@ -737,30 +727,25 @@ def explain(
     target_file = _resolve_target_file(raw_file, repo_root)
     display_target = f"{target_file}::{symbol_filter}" if symbol_filter else target_file
 
-    ranked: list[RankedScar] = []
+    details: list[InvariantDetail] = []
+    shown_ids: set[int | None] | None = None
     if db_path.exists():
         with ScarStore(db_path) as store:
-            file_details = store.get_invariants_for_file(target_file)
             current_file = store.get_current_path(target_file)
-            if not file_details and current_file != target_file:
+            if current_file != target_file and not store.get_invariants_for_file(target_file):
                 console.print(Text(f"{target_file} is now {current_file}."))
                 target_file = current_file
                 display_target = f"{target_file}::{symbol_filter}" if symbol_filter else target_file
-                file_details = store.get_invariants_for_file(target_file)
-            matches = store.get_invariants_for_file(
-                target_file, signal_type=signal, symbol=symbol_filter
-            )
-            shown_ids = {detail.invariant.id for detail in matches}
+            details = store.get_invariants_for_file(target_file, symbol=symbol_filter)
+            if signal or query:
+                shown_ids = {
+                    detail.invariant.id
+                    for detail in details
+                    if signal is None or detail.invariant.signal_type == signal
+                }
             if query:
-                found = store.search_invariants(
-                    query, file_path=target_file, limit=len(file_details)
-                )
+                found = store.search_invariants(query, file_path=target_file, limit=-1)
                 shown_ids &= {detail.invariant.id for detail in found}
-            ranked = [
-                scar
-                for scar in rank_scars(file_details, half_life_days=half_life)
-                if scar.detail.invariant.id in shown_ids
-            ]
 
     pinned_rules = []
     if has_rules_file and rules_path is not None and (signal is None or signal == "pinned"):
@@ -778,57 +763,15 @@ def explain(
                 or q_lower in r.file_path.lower()
             ]
 
-    if not ranked and not pinned_rules:
+    report = build_report(
+        display_target, details, pinned_rules, shown_ids=shown_ids, half_life_days=half_life
+    )
+    if not report.places and not report.rules:
         console.print(
             Text.assemble(("No scars recorded for", "green"), " ", (display_target, "bold"), ".")
         )
         return
-
-    if pinned_rules:
-        console.print(
-            _build_pinned_rules_table(
-                f"Pinned Rules for {display_target} ({len(pinned_rules)})",
-                pinned_rules,
-            )
-        )
-
-    if ranked:
-        has_symbols = any(scar.detail.invariant.symbol_id for scar in ranked)
-        table = Table(
-            title=Text(f"Scars for {display_target} ({len(ranked)})"),
-            show_header=True,
-            header_style="bold",
-            show_lines=True,
-        )
-        table.add_column("Signal", no_wrap=True)
-        table.add_column("Conf.", justify="right", no_wrap=True)
-        table.add_column("Commit", style="dim", no_wrap=True)
-        table.add_column("Date", style="dim", no_wrap=True)
-        if has_symbols:
-            table.add_column("Symbol", style="magenta", overflow="fold")
-        table.add_column("Summary")
-        if scores:
-            table.add_column("Score")
-
-        for scar in ranked:
-            detail = scar.detail
-            inv = detail.invariant
-            short_hash = inv.commit_hash[:8]
-            short_date = detail.authored_at[:10] if detail.authored_at else ""
-            row = [
-                _format_signal(inv.signal_type),
-                Text(f"{inv.confidence:.0%}"),
-                Text(short_hash),
-                Text(short_date),
-            ]
-            if has_symbols:
-                row.append(Text(inv.symbol_id or "-"))
-            row.append(Text(inv.summary))
-            if scores:
-                row.append(Text(scar.score.breakdown))
-            table.add_row(*row)
-
-        console.print(table)
+    console.print(render_report(report, width=console.width, scores=scores), soft_wrap=True)
 
 
 @app.command()
