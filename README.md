@@ -41,9 +41,12 @@ Run from the root of any git repository:
 # Index git history into .scarfile/scarfile.db
 scarfile scan
 
-# Inspect historical scars and pinned rules for a file or symbol
+# See what broke in a file or symbol, and which pinned rules apply
 scarfile explain auth/session.py
 scarfile explain auth/session.py::refresh_session
+
+# See what one commit fixed, and where (on main, coming in 0.2.0)
+scarfile explain 0aaf232b --diff
 
 # List the functions and files that broke most (on main, coming in 0.2.0)
 scarfile top
@@ -58,13 +61,52 @@ scarfile rules
 scarfile check --staged --strict
 ```
 
+### What explain tells you
+
+On `main`, coming in 0.2.0: `scarfile explain` starts with a summary, lists the pinned rules that apply, and groups the scars by function, most fragile first. With `--diff`, it also shows what each commit changed there. This is `scarfile explain auth/session.py::refresh_session --diff --limit 1` in the [example repository](#example-warning):
+
+```text
+auth/session.py::refresh_session: high risk
+Broke 2 times, last on 2026-12-27: 1 race condition, 1 revert.
+1 pinned rule to keep.
+
+Pinned rules
+  demo0001lock  refresh_session: Hold _session_lock across lookup and token rotation; unlocked
+                pre-check caused prod 401s
+
+refresh_session  1 race condition, 1 revert, last 2026-12-27
+  b8a13e5e  2026-12-27  revert  Revert "perf(auth): check session map before acquiring lock in
+                                refresh_session"
+    @@ -26,10 +26,10 @@ def issue_session(user_id: str, ttl_seconds: int = 3600) -> dict[str, object]:
+
+     def refresh_session(session_id: str, ttl_seconds: int = 3600) -> dict[str, object]:
+         """Rotate the session token and extend expiry."""
+    -    record = _sessions.get(session_id)
+    -    if record is None:
+    -        raise KeyError(f"Unknown session: {session_id}")
+         with _session_lock:
+    +        record = _sessions.get(session_id)
+    +        if record is None:
+    +            raise KeyError(f"Unknown session: {session_id}")
+             record["token"] = secrets.token_urlsafe(32)
+             record["expires_at"] = time.time() + ttl_seconds
+             return dict(record)
+  and 1 more
+
+Add --all to see everything.
+```
+
+The risk is high after one fresh revert, regression or race condition, or about four fresh bugfixes in the same file or function. It goes down as they get older, and `--half-life` sets how fast. Low risk only means that little broke there lately.
+
+On a long history, `explain` shows the five most fragile places. Use `--all` for everything, `--limit` for more or fewer, and `--format json` for scripts. A renamed file is found under its old name too.
+
 ### What gets skipped
 
 On `main`, coming in 0.2.0: `scan` leaves out history that says little about fragile code, and tells you how much it skipped:
 
 - lock files, `go.mod`, changelogs, and vendored, minified and generated files
 - commits by dependency and formatting bots, such as dependabot, renovate and pre-commit-ci
-- commits that only touch docs, or only fix typos, comments, examples and formatting
+- commits that only touch docs, or only fix typos, comments, examples, type annotations and formatting
 - merges of a fix that is already counted
 
 To skip more, list files in `.scarfile/ignore`. It works like `.gitignore`, and a pattern with `!` brings back something Scarfile skips by default:
