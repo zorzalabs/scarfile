@@ -247,3 +247,36 @@ def test_a_typing_fix_that_stops_a_crash_is_still_a_scar() -> None:
 @pytest.mark.parametrize("subject", ["fix typing in the search box", "fix annotation for ingress"])
 def test_typing_and_annotations_outside_python_are_still_scars(subject: str) -> None:
     assert _is_scar({"subject": subject, "body": "", "files": ["src/search.ts", "ingress.yaml"]})
+
+
+@pytest.mark.parametrize(
+    ("subject", "body"),
+    [
+        # gin f8032c6e
+        (
+            "ci(test): make race jobs run the tests (#5022)",
+            "- Use atomic coverage mode, since go test rejects count mode with -race",
+        ),
+        ("Add a race job for arm64", ""),
+        ("Add a race detector workflow", ""),
+        ("Run make test-race on every push", ""),
+        ("Speed up the build", "The race job took ten minutes."),
+    ],
+)
+def test_the_name_of_a_race_job_is_not_a_race_condition(subject: str, body: str) -> None:
+    assert "race_condition" not in classify_commit_message(subject, body).matched_signals
+
+
+@pytest.mark.parametrize(
+    ("subject", "body"),
+    [
+        ("fix: data race with trustedCIDRs (#2674) (#2675)", ""),
+        ("test(gin): resolve race conditions in integration tests (#4453)", ""),
+        ("Fix the race the race job found in Copy", ""),
+        ("Fix data race found by make test-race", ""),
+        ("Fix race condition in the job queue", ""),
+        ("Lock the map in Copy", "The race job reports a data race here."),
+    ],
+)
+def test_a_race_found_by_a_race_job_is_still_a_race_condition(subject: str, body: str) -> None:
+    assert classify_commit_message(subject, body).primary_signal == "race_condition"

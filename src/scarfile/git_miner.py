@@ -47,6 +47,13 @@ _RACE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# "Make race jobs run the tests" names a CI or Makefile job that runs the race detector.
+_RACE_JOB_NAME_RE = re.compile(
+    r"\b(?<!data )race(?:[- ](?:check|detection|detector|test))?"
+    r"[- ](?:jobs?|pipelines?|steps?|targets?|workflows?)\b|\btest-race\b",
+    re.IGNORECASE,
+)
+
 _WORKAROUND_RE = re.compile(
     r"\b(?:work[- ]?around|hack(?:y|s)?|kludge|temp(?:orary)?\s+fix|"
     r"band[- ]?aid|fragile|quirk|do\s+not\s+(?:remove|delete|touch))\b",
@@ -361,7 +368,7 @@ def _keyword_scores(text: str) -> dict[str, float]:
     scores: dict[str, float] = {}
     if _REGRESSION_RE.search(text):
         scores["regression"] = 0.90
-    if _RACE_RE.search(text):
+    if _RACE_RE.search(_RACE_JOB_NAME_RE.sub("", text)):
         scores["race_condition"] = 0.90
     if _WORKAROUND_RE.search(text):
         scores["workaround"] = 0.85
