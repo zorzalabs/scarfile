@@ -228,3 +228,53 @@ def test_a_file_named_like_a_hash_is_still_a_file(
     monkeypatch.chdir(repo)
 
     assert "No scars recorded for" in explain(repo, name).stdout
+
+
+def test_diff_leaves_out_the_hunks_of_other_symbols(repo: Path) -> None:
+    # Git joins changes that are close together into one hunk, so keep these apart.
+    source = SOURCE.replace("def helper", "# Helpers\n" * 10 + "\n\ndef helper")
+    commit_file(repo, "src/store.py", source, "docs: add a comment")
+    changed = source.replace("return name", "return name.strip()").replace("return 1", "return 2")
+    commit_file(repo, "src/store.py", changed, "fix: strip names")
+    CliRunner().invoke(app, ["scan", str(repo)])
+
+    save = explain(repo, "src/store.py::Store.save", "--diff").stdout
+    helper = explain(repo, "src/store.py", "helper", "--diff").stdout
+    whole_commit = explain(repo, git(repo, "rev-parse", "HEAD"), "--diff").stdout
+
+    assert "    -        return name\n    +        return name.strip()\n" in save
+    assert "return 2" not in save
+    assert "    -    return 1\n    +    return 2\n" in helper
+    assert "strip()" not in helper
+    assert "strip()" in whole_commit
+    assert "return 2" in whole_commit
+
+
+def test_diff_follows_a_renamed_file(repo: Path) -> None:
+    git(repo, "mv", "src/store.py", "src/shop.py")
+    git(repo, "commit", "-q", "-m", "refactor: rename store")
+    CliRunner().invoke(app, ["scan", str(repo)])
+
+    assert "return str(name)" in explain(repo, "src/store.py::Store.load", "--diff").stdout
+
+
+def test_diff_of_a_file_without_symbols(repo: Path) -> None:
+    commit_file(repo, "notes.cfg", "a = [b]\n", "fix: missing setting")
+    CliRunner().invoke(app, ["scan", str(repo)])
+
+    assert "    +a = [b]" in explain(repo, "notes.cfg", "--diff").stdout
+
+
+def test_a_long_diff_is_cut(repo: Path) -> None:
+    commit_file(repo, "big.cfg", "line\n" * 100, "fix: missing settings")
+    CliRunner().invoke(app, ["scan", str(repo)])
+
+    output = explain(repo, "big.cfg", "--diff").stdout
+
+    assert output.count("+line") == 39
+    assert "61 more lines, see git show" in output
+
+
+def test_a_commit_mentions_the_diff_option(repo: Path) -> None:
+    assert "Add --diff to see what changed." in explain(repo, fix_hash(repo)).stdout
+    assert "Add --diff" not in explain(repo, fix_hash(repo), "--diff").stdout

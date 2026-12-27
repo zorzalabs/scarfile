@@ -539,13 +539,16 @@ def get_staged_file(repo_root: Path, file_path: str) -> str | None:
     return result.stdout
 
 
-def get_commit_file_diffs(repo_root: Path, commit_hash: str) -> dict[str, str]:
-    """Return per-file `-U0` unified diffs for a single commit (handles root and merge commits)."""
+def get_commit_file_diffs(
+    repo_root: Path, commit_hash: str, *, context_lines: int = 0
+) -> dict[str, str]:
+    """Return per-file unified diffs for a single commit (handles root and merge commits)."""
     result = _run_git(
         repo_root,
         [
             "show",
             *_DIFF_OPTIONS,
+            f"--unified={context_lines}",
             "--root",
             "--format=",
             "--diff-merges=first-parent",

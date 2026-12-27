@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from rich.cells import cell_len
 from rich.console import Console
@@ -28,19 +28,32 @@ _RISK_STYLES: dict[str, str] = {"high": "bold red", "medium": "bold yellow", "lo
 
 _MIN_BODY_WIDTH = 24
 
+DIFF_LINES_SHOWN = 40
 
-def render_report(report: Report, *, width: int | None = None, scores: bool = False) -> Text:
-    """Lay out a report. Lines wrap at `width`, or never if it's None."""
+# Diff lines by commit hash, file path and symbol ID.
+Diffs = Mapping[tuple[str, str, str], Sequence[str]]
+
+
+def render_report(
+    report: Report, *, width: int | None = None, scores: bool = False, diffs: Diffs | None = None
+) -> Text:
+    """Lay out a report. Lines wrap at `width`, or never if it's None. Diffs never wrap."""
     blocks = [_summary(report, width)]
     if report.rules:
         blocks.append(_rules(report.rules, width))
-    blocks.extend(_place(place, width, scores=scores) for place in report.places)
+    blocks.extend(_place(place, width, scores=scores, diffs=diffs or {}) for place in report.places)
     if hint := _hidden(report):
         blocks.append(_hanging(Text(""), Text(hint, style="dim"), width))
     return Text("\n\n").join(blocks)
 
 
-def render_commit(report: CommitReport, *, width: int | None = None, scores: bool = False) -> Text:
+def render_commit(
+    report: CommitReport,
+    *,
+    width: int | None = None,
+    scores: bool = False,
+    diffs: Diffs | None = None,
+) -> Text:
     """Lay out what one commit was about and where it left scars."""
     commit = report.commit
     title = _hanging(
@@ -67,9 +80,12 @@ def render_commit(report: CommitReport, *, width: int | None = None, scores: boo
         places.append(line)
         if scores:
             places.append(_hanging(Text("    "), Text(scar.score.breakdown, style="dim"), width))
+        places.extend(_diff(scar, diffs or {}))
     if report.hidden_scars:
         places.append(Text(f"  and {report.hidden_scars} more. Add --all to see them.", style="dim"))
     blocks.append(Text("\n").join(places))
+    if diffs is None:
+        blocks.append(Text("Add --diff to see what changed.", style="dim"))
     return Text("\n\n").join(blocks)
 
 
@@ -136,7 +152,7 @@ def _hidden(report: Report) -> str:
     return ""
 
 
-def _place(place: Place, width: int | None, *, scores: bool) -> Text:
+def _place(place: Place, width: int | None, *, scores: bool, diffs: Diffs) -> Text:
     heading = Text(place.name, style="bold magenta")
     facts = []
     if place.is_hotspot:
@@ -150,9 +166,21 @@ def _place(place: Place, width: int | None, *, scores: bool) -> Text:
     signal_width = 0 if signals <= {"bugfix"} else max(len(signal) for signal in signals)
     for scar in place.scars:
         lines.append(_scar(scar, width, signal_width=signal_width, scores=scores))
+        lines.extend(_diff(scar, diffs))
     if place.hidden_scars:
         lines.append(Text(f"  and {place.hidden_scars} more", style="dim"))
     return Text("\n").join(lines)
+
+
+def _diff(scar: RankedScar, diffs: Diffs) -> list[Text]:
+    inv = scar.detail.invariant
+    diff = diffs.get((inv.commit_hash, inv.file_path, inv.symbol_id), ())
+    styles = {"+": "green", "-": "red", "@": "cyan"}
+    lines = [Text(f"    {line}", style=styles.get(line[:1], "")) for line in diff[:DIFF_LINES_SHOWN]]
+    if len(diff) > DIFF_LINES_SHOWN:
+        more = len(diff) - DIFF_LINES_SHOWN
+        lines.append(Text(f"    {more} more lines, see git show {inv.commit_hash[:8]}", style="dim"))
+    return lines
 
 
 def _scar(scar: RankedScar, width: int | None, *, signal_width: int, scores: bool) -> Text:

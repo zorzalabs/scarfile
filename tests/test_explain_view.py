@@ -205,6 +205,8 @@ def test_a_commit() -> None:
 
         Scars
           app.py::Cache.get
+
+        Add --diff to see what changed.
     """)
 
 
@@ -212,4 +214,4 @@ def test_a_commit_with_many_scars_is_folded() -> None:
     scars = [scar("bbbbbbbb2", symbol=f"f{number}") for number in range(15)]
     report = fold_commit_report(build_commit_report(COMMIT, scars, now=NOW))
 
-    assert render_commit(report).plain.endswith("  and 5 more. Add --all to see them.")
+    assert "\n  and 5 more. Add --all to see them." in render_commit(report).plain

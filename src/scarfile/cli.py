@@ -6,6 +6,7 @@ import io
 import os
 import re
 import sys
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
@@ -39,9 +40,11 @@ from scarfile.ignore import IgnoreRules
 from scarfile.ranking import (
     DEFAULT_HALF_LIFE_DAYS,
     FragileSpot,
+    RankedScar,
     is_since,
     rank_spots,
 )
+from scarfile.scar_diff import scar_diff
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
     DEFAULT_RULES_RELATIVE_PATH,
@@ -765,6 +768,27 @@ def _find_commit(name: str, repo_root: Path | None, db_path: Path) -> CommitReco
     return commits[0] if commits else None
 
 
+def _load_diffs(
+    repo_root: Path | None, db_path: Path, scars: Iterable[RankedScar]
+) -> dict[tuple[str, str, str], list[str]]:
+    """Read what each scar's commit changed at its place."""
+    if repo_root is None:
+        _print_error("--diff needs the git repository. Pass it with --repo.")
+        raise typer.Exit(code=1)
+    diffs = {}
+    with ScarStore(db_path) as store:
+        for scar in scars:
+            inv = scar.detail.invariant
+            diffs[inv.commit_hash, inv.file_path, inv.symbol_id] = scar_diff(
+                repo_root,
+                inv.commit_hash,
+                inv.symbol_id,
+                inv.file_path,
+                store.get_old_paths(inv.file_path),
+            )
+    return diffs
+
+
 @app.command()
 def explain(
     file: Annotated[
@@ -808,6 +832,10 @@ def explain(
             help="How many places to show, or how many scars if you explain a single symbol.",
         ),
     ] = None,
+    diff: Annotated[
+        bool,
+        typer.Option("--diff", help="Show what each commit changed in the symbol or file."),
+    ] = False,
     half_life: HalfLifeOption = DEFAULT_HALF_LIFE_DAYS,
     scores: ScoresOption = False,
 ) -> None:
@@ -855,8 +883,10 @@ def explain(
             )
         if not show_all:
             commit_report = fold_commit_report(commit_report, limit=limit)
+        diffs = _load_diffs(repo_root, db_path, commit_report.scars) if diff else None
         console.print(
-            render_commit(commit_report, width=_text_width(), scores=scores), soft_wrap=True
+            render_commit(commit_report, width=_text_width(), scores=scores, diffs=diffs),
+            soft_wrap=True,
         )
         return
 
@@ -925,7 +955,11 @@ def explain(
             Text.assemble(("No scars recorded for", "green"), " ", (display_target, "bold"), ".")
         )
         return
-    console.print(render_report(report, width=_text_width(), scores=scores), soft_wrap=True)
+    shown_scars = [scar for place in report.places for scar in place.scars]
+    diffs = _load_diffs(repo_root, db_path, shown_scars) if diff and shown_scars else None
+    console.print(
+        render_report(report, width=_text_width(), scores=scores, diffs=diffs), soft_wrap=True
+    )
 
 
 @app.command()
