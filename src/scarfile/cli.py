@@ -327,6 +327,7 @@ def scan(
         # A newer version may anchor or classify the same commit differently.
         store.delete_invariants_for_commits(commit.commit_hash for commit in commit_records)
         store.upsert_invariants(invariant_records)
+        store.upsert_renames(result.renames)
         stats = store.get_stats()
         all_scars = store.get_all_invariants()
 

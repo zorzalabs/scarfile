@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -42,6 +42,11 @@ CREATE TABLE IF NOT EXISTS invariants (
     created_at TEXT NOT NULL,
     FOREIGN KEY (commit_hash) REFERENCES commits(commit_hash) ON DELETE CASCADE,
     UNIQUE (symbol_id, file_path, commit_hash, signal_type)
+);
+
+CREATE TABLE IF NOT EXISTS renames (
+    old_path TEXT PRIMARY KEY,
+    new_path TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_invariants_file_path ON invariants(file_path);
@@ -363,6 +368,7 @@ class ScarStore:
         with self._conn:
             self._conn.execute("DELETE FROM invariants;")
             self._conn.execute("DELETE FROM commits;")
+            self._conn.execute("DELETE FROM renames;")
             self._mark_up_to_date()
 
     def _mark_up_to_date(self) -> None:
@@ -470,6 +476,32 @@ class ScarStore:
     def upsert_invariant(self, invariant: InvariantRecord) -> None:
         """Insert or update a single invariant record."""
         self.upsert_invariants([invariant])
+
+    def upsert_renames(self, renames: Mapping[str, str]) -> None:
+        """Remember the current path of every renamed file, by its old path."""
+        with self._conn:
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO renames (old_path, new_path) VALUES (?, ?)",
+                [
+                    (normalize_repo_path(old), normalize_repo_path(new))
+                    for old, new in renames.items()
+                ],
+            )
+
+    def get_current_path(self, file_path: str) -> str:
+        """Return the path a renamed file has now, or the same path if it was never renamed."""
+        row = self._conn.execute(
+            "SELECT new_path FROM renames WHERE old_path = ?", (normalize_repo_path(file_path),)
+        ).fetchone()
+        return row["new_path"] if row else normalize_repo_path(file_path)
+
+    def get_old_paths(self, file_path: str) -> list[str]:
+        """Return the paths a file had before it was renamed."""
+        rows = self._conn.execute(
+            "SELECT old_path FROM renames WHERE new_path = ? ORDER BY old_path",
+            (normalize_repo_path(file_path),),
+        ).fetchall()
+        return [row["old_path"] for row in rows]
 
     def get_commit(self, commit_hash: str) -> CommitRecord | None:
         """Fetch a single commit by hash."""

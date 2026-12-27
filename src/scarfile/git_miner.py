@@ -298,6 +298,8 @@ class MineResult:
     # Reason to number of commits, and reason to number of different files.
     skipped_commits: dict[str, int] = field(default_factory=dict)
     skipped_files: dict[str, int] = field(default_factory=dict)
+    # Old file path to the path the file has now.
+    renames: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -872,4 +874,5 @@ def mine_repository(
         invariants=invariants,
         skipped_commits=dict(skipped_commits.most_common()),
         skipped_files=dict(Counter(skipped_paths.values()).most_common()),
+        renames={old: new for old, new in rename_map.items() if old != new},
     )
