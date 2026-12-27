@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
@@ -144,6 +145,20 @@ def test_a_wrong_symbol_gets_a_suggestion(repo: Path, symbol: str) -> None:
     assert f"called {symbol}. Did you mean Store.load" in result.stderr
 
 
+def test_a_wrong_symbol_is_noticed_even_if_a_rule_covers_the_file(repo: Path) -> None:
+    CliRunner().invoke(app, ["pin", "src/store.py", "Keep names", "--repo", str(repo)])
+
+    assert explain(repo, "src/store.py::Store.laod").exit_code == 1
+    assert explain(repo, "src/store.py::helper").exit_code == 0
+
+
+def test_a_rule_makes_a_target_known(repo: Path) -> None:
+    CliRunner().invoke(app, ["pin", "later.py::Plan", "Keep it small", "--repo", str(repo)])
+
+    assert "Keep it small" in explain(repo, "later.py").stdout
+    assert "Keep it small" in explain(repo, "later.py::Plan").stdout
+
+
 def test_nothing_similar_means_no_suggestion(repo: Path) -> None:
     result = explain(repo, "zzz.rs")
 
@@ -278,3 +293,66 @@ def test_a_long_diff_is_cut(repo: Path) -> None:
 def test_a_commit_mentions_the_diff_option(repo: Path) -> None:
     assert "Add --diff to see what changed." in explain(repo, fix_hash(repo)).stdout
     assert "Add --diff" not in explain(repo, fix_hash(repo), "--diff").stdout
+
+
+def explain_json(repo: Path, *args: str) -> dict:
+    result = explain(repo, *args, "--format", "json")
+    assert result.exit_code == 0, result.output
+    return json.loads(result.stdout)
+
+
+def test_json_for_a_file(repo: Path) -> None:
+    CliRunner().invoke(app, ["pin", "src/store.py::Store", "Keep names", "--repo", str(repo)])
+
+    answer = explain_json(repo, "src/store.py", "Store.load", "--diff")
+
+    assert answer["file_path"] == "src/store.py"
+    assert answer["symbol"] == "Store.load"
+    assert (answer["scanned"], answer["risk"], answer["break_count"]) == (True, "low", 1)
+    assert [rule["rule"] for rule in answer["pinned_rules"]] == ["Keep names"]
+    (place,) = answer["places"]
+    assert place["symbol_id"] == "src/store.py::Store.load"
+    (found,) = place["scars"]
+    assert found["commit_hash"] == fix_hash(repo)
+    assert found["subject"] == LONG_TITLE
+    assert found["signal_type"] == "bugfix"
+    assert "+        return str(name)" in found["diff"]
+
+
+def test_json_for_a_commit(repo: Path) -> None:
+    answer = explain_json(repo, fix_hash(repo)[:8])
+
+    assert answer["body"].startswith("The export broke in 2.1.")
+    assert [scar["symbol_id"] for scar in answer["scars"]] == ["src/store.py::Store.load"]
+    assert "diff" not in answer["scars"][0]
+
+
+def test_json_without_scars_is_still_json(repo: Path) -> None:
+    answer = explain_json(repo, "notes.txt")
+
+    assert (answer["risk"], answer["break_count"], answer["places"]) == (None, 0, [])
+
+
+def test_json_has_everything_unless_limited(repo: Path) -> None:
+    for number in range(12):
+        commit_file(repo, "a.cfg", f"{number}\n", f"fix: case {number}")
+    CliRunner().invoke(app, ["scan", str(repo)])
+
+    (everything,) = explain_json(repo, "a.cfg")["places"]
+    (limited,) = explain_json(repo, "a.cfg", "--limit", "3")["places"]
+
+    assert (len(everything["scars"]), everything["hidden_scars"]) == (12, 0)
+    assert (len(limited["scars"]), limited["hidden_scars"]) == (3, 9)
+
+
+def test_json_is_never_mixed_with_notices(repo: Path) -> None:
+    git(repo, "mv", "src/store.py", "src/shop.py")
+    git(repo, "commit", "-q", "-m", "refactor: rename store")
+    CliRunner().invoke(app, ["scan", str(repo)])
+    commit_file(repo, "notes.txt", "1\n", "feat: more notes")
+
+    result = explain(repo, "src/store.py", "--format", "json")
+
+    assert json.loads(result.stdout)["file_path"] == "src/shop.py"
+    assert "is now src/shop.py" in result.stderr
+    assert "1 commit behind" in result.stderr

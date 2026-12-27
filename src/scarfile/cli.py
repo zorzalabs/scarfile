@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import re
 import sys
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
 from pathlib import Path
@@ -28,6 +30,7 @@ from scarfile.explain import (
     fold_report,
     rules_that_apply,
 )
+from scarfile.explain_json import commit_to_dict, report_to_dict
 from scarfile.explain_view import SIGNAL_STYLES, render_commit, render_report
 from scarfile.git_miner import (
     GitMinerError,
@@ -83,6 +86,13 @@ ScoresOption = Annotated[
     bool,
     typer.Option("--scores", help="Show the scores that decide the order."),
 ]
+
+
+class OutputFormat(StrEnum):
+    """How a command prints its result."""
+
+    TEXT = "text"
+    JSON = "json"
 
 
 def _version_callback(value: bool) -> bool:
@@ -768,6 +778,14 @@ def _find_commit(name: str, repo_root: Path | None, db_path: Path) -> CommitReco
     return commits[0] if commits else None
 
 
+def _print_explanation(answer: Text | dict[str, object]) -> None:
+    if isinstance(answer, Text):
+        console.print(answer, soft_wrap=True)
+    else:
+        # Escaped, so that no console has to know the characters.
+        typer.echo(json.dumps(answer, indent=2))
+
+
 def _load_diffs(
     repo_root: Path | None, db_path: Path, scars: Iterable[RankedScar]
 ) -> dict[tuple[str, str, str], list[str]]:
@@ -836,6 +854,14 @@ def explain(
         bool,
         typer.Option("--diff", help="Show what each commit changed in the symbol or file."),
     ] = False,
+    output_format: Annotated[
+        OutputFormat,
+        typer.Option(
+            "--format",
+            "-f",
+            help="Print text for people, or JSON for scripts. JSON has everything unless you set --limit.",
+        ),
+    ] = OutputFormat.TEXT,
     half_life: HalfLifeOption = DEFAULT_HALF_LIFE_DAYS,
     scores: ScoresOption = False,
 ) -> None:
@@ -875,18 +901,22 @@ def explain(
     elif repo_root is not None:
         _print_index_age(repo_root, db_path)
 
+    as_json = output_format is OutputFormat.JSON
+    fold = not show_all and (not as_json or limit is not None)
+
     commit = _find_commit(file, repo_root, db_path)
     if commit is not None:
         with ScarStore(db_path) as store:
             commit_report = build_commit_report(
                 commit, store.get_all_invariants(), half_life_days=half_life
             )
-        if not show_all:
+        if fold:
             commit_report = fold_commit_report(commit_report, limit=limit)
         diffs = _load_diffs(repo_root, db_path, commit_report.scars) if diff else None
-        console.print(
-            render_commit(commit_report, width=_text_width(), scores=scores, diffs=diffs),
-            soft_wrap=True,
+        _print_explanation(
+            commit_to_dict(commit_report, diffs)
+            if as_json
+            else render_commit(commit_report, width=_text_width(), scores=scores, diffs=diffs)
         )
         return
 
@@ -906,7 +936,7 @@ def explain(
         with ScarStore(db_path) as store:
             current_file = store.get_current_path(target_file)
             if current_file != target_file and not store.get_invariants_for_file(target_file):
-                console.print(Text(f"{target_file} is now {current_file}."))
+                err_console.print(Text(f"{target_file} is now {current_file}."))
                 target_file = current_file
                 display_target = f"{target_file}::{symbol_filter}" if symbol_filter else target_file
             details = store.get_invariants_for_file(target_file, symbol=symbol_filter)
@@ -935,6 +965,14 @@ def explain(
                 or q_lower in r.file_path.lower()
             ]
 
+    names_target = [
+        rule
+        for rule in pinned_rules
+        if symbol_filter is None or symbol_matches(rule.symbol_id, target_file, symbol_filter)
+    ]
+    if not details and not names_target:
+        _fail_if_unknown(repo_root, db_path, target_file, symbol_filter)
+
     report = build_report(
         display_target,
         details,
@@ -943,22 +981,22 @@ def explain(
         is_scanned=db_path.exists(),
         half_life_days=half_life,
     )
-    if not show_all:
+    if fold:
         report = fold_report(report, limit=limit)
-    if not report.places and not report.rules:
-        if not details:
-            _fail_if_unknown(repo_root, db_path, target_file, symbol_filter)
-        elif shown_ids is not None:
-            console.print(Text.assemble("No matching scars for ", (display_target, "bold"), "."))
-            return
-        console.print(
-            Text.assemble(("No scars recorded for", "green"), " ", (display_target, "bold"), ".")
+    if not report.places and not report.rules and not as_json:
+        found_none = (
+            ("No matching scars for", "")
+            if details and shown_ids is not None
+            else ("No scars recorded for", "green")
         )
+        console.print(Text.assemble(found_none, " ", (display_target, "bold"), "."))
         return
     shown_scars = [scar for place in report.places for scar in place.scars]
     diffs = _load_diffs(repo_root, db_path, shown_scars) if diff and shown_scars else None
-    console.print(
-        render_report(report, width=_text_width(), scores=scores, diffs=diffs), soft_wrap=True
+    _print_explanation(
+        report_to_dict(report, diffs)
+        if as_json
+        else render_report(report, width=_text_width(), scores=scores, diffs=diffs)
     )
 
 
