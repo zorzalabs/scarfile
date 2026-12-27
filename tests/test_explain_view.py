@@ -7,7 +7,7 @@ from textwrap import dedent
 import pytest
 from scar_helpers import NOW, scar
 
-from scarfile.explain import build_report
+from scarfile.explain import build_report, fold_report
 from scarfile.explain_view import render_report
 from scarfile.store import InvariantDetail, PinnedRule
 
@@ -114,3 +114,44 @@ def test_a_commit_that_broke_two_symbols_counts_once() -> None:
     twice = [scar("aaaaaaaa1", symbol="load"), scar("aaaaaaaa1", symbol="save")]
 
     assert "Broke once" in render(twice)
+
+
+def many_scars(places: int, scars_each: int) -> list[InvariantDetail]:
+    return [
+        scar(f"{place}{number}", symbol=f"f{place}", days_old=10 * place + number)
+        for place in range(places)
+        for number in range(scars_each)
+    ]
+
+
+def render_folded(scars: list[InvariantDetail], limit: int | None = None) -> str:
+    report = build_report("app.py", scars, [], now=NOW)
+    return render_report(fold_report(report, limit=limit), width=80).plain
+
+
+def test_places_and_scars_that_matter_less_are_folded() -> None:
+    output = render_folded(many_scars(places=8, scars_each=4))
+
+    assert output.count("\n  and 2 more") == 5
+    assert output.endswith("\n\n3 more places with 12 scars. Add --all to see everything.")
+    # The summary still counts everything.
+    assert "Broke 32 times" in output
+
+
+def test_limit_sets_the_number_of_places() -> None:
+    output = render_folded(many_scars(places=3, scars_each=1), limit=2)
+
+    assert "f1  1 bugfix" in output
+    assert "f2  1 bugfix" not in output
+    assert output.endswith("1 more place with 1 scar. Add --all to see everything.")
+
+
+def test_a_single_place_shows_more_scars() -> None:
+    scars = many_scars(places=1, scars_each=12)
+
+    assert render_folded(scars).endswith("  and 2 more\n\nAdd --all to see everything.")
+    assert "  and 9 more" in render_folded(scars, limit=3)
+
+
+def test_nothing_is_said_about_folding_when_everything_is_shown() -> None:
+    assert "more" not in render_folded(many_scars(places=5, scars_each=2))

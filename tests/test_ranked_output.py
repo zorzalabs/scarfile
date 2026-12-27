@@ -176,3 +176,18 @@ def test_scores_are_shown_on_request(repo: Path) -> None:
     assert "severity" not in run("explain", "app.py")
     assert "0.23" in run("top", "--scores")
     assert "Score" not in run("top")
+
+
+def test_explain_folds_unless_asked_for_everything(tmp_path: Path) -> None:
+    path = init_repo(tmp_path / "busy")
+    for number in range(4):
+        commit_days_ago(path, {"app.py": SOURCE.replace("name\n", f"name + {number}\n", 1)},
+                        f"fix: case {number}", 10 - number)
+    CliRunner().invoke(app, ["scan", str(path)])
+
+    def shown(*options: str) -> int:
+        command = ["explain", "app.py", "load", "--repo", str(path), *options]
+        return CliRunner().invoke(app, command).output.count("fix: case")
+
+    assert shown("--limit", "2") == 2
+    assert shown() == shown("--limit", "2", "--all") == 4

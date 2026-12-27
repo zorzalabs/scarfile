@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from scarfile.ranking import (
@@ -16,6 +16,10 @@ from scarfile.ranking import (
 )
 from scarfile.store import InvariantDetail, PinnedRule
 
+PLACES_SHOWN = 5
+SCARS_SHOWN_PER_PLACE = 2
+SCARS_SHOWN_FOR_ONE_PLACE = 10
+
 
 @dataclass(frozen=True)
 class Place:
@@ -25,6 +29,7 @@ class Place:
     history: FragileSpot | None
     scars: tuple[RankedScar, ...]
     is_hotspot: bool
+    hidden_scars: int = 0
 
     @property
     def name(self) -> str:
@@ -43,6 +48,7 @@ class Report:
     history: FragileSpot | None
     rules: tuple[PinnedRule, ...]
     places: tuple[Place, ...]
+    hidden_places: tuple[Place, ...] = ()
 
 
 def build_report(
@@ -82,3 +88,24 @@ def build_report(
             if symbol in listed
         ),
     )
+
+
+def fold_report(report: Report, *, limit: int | None = None) -> Report:
+    """Keep only the most important places and scars.
+
+    `limit` is the number of places, or of scars if there is only one place.
+    """
+    if len(report.places) == 1:
+        (place,) = report.places
+        return replace(report, places=(_fold_place(place, limit or SCARS_SHOWN_FOR_ONE_PLACE),))
+    shown = limit or PLACES_SHOWN
+    return replace(
+        report,
+        places=tuple(_fold_place(place, SCARS_SHOWN_PER_PLACE) for place in report.places[:shown]),
+        hidden_places=report.places[shown:],
+    )
+
+
+def _fold_place(place: Place, shown: int) -> Place:
+    hidden = max(0, len(place.scars) - shown)
+    return replace(place, scars=place.scars[:shown], hidden_scars=hidden)

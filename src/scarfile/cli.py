@@ -19,7 +19,7 @@ from rich.text import Text
 
 from scarfile.ast_anchor import map_diff_to_symbols
 from scarfile.checker import check_repository
-from scarfile.explain import build_report
+from scarfile.explain import build_report, fold_report
 from scarfile.explain_view import SIGNAL_STYLES, render_report
 from scarfile.git_miner import GitMinerError, mine_repository, resolve_repo_root
 from scarfile.ignore import IgnoreRules
@@ -691,6 +691,19 @@ def explain(
         str | None,
         typer.Option("--query", "-q", help="Filter invariants with an FTS5 search query."),
     ] = None,
+    show_all: Annotated[
+        bool,
+        typer.Option("--all", "-a", help="Show every place and every scar."),
+    ] = False,
+    limit: Annotated[
+        int | None,
+        typer.Option(
+            "--limit",
+            "-l",
+            min=1,
+            help="How many places to show, or how many scars if you explain a single symbol.",
+        ),
+    ] = None,
     half_life: HalfLifeOption = DEFAULT_HALF_LIFE_DAYS,
     scores: ScoresOption = False,
 ) -> None:
@@ -766,6 +779,8 @@ def explain(
     report = build_report(
         display_target, details, pinned_rules, shown_ids=shown_ids, half_life_days=half_life
     )
+    if not show_all:
+        report = fold_report(report, limit=limit)
     if not report.places and not report.rules:
         console.print(
             Text.assemble(("No scars recorded for", "green"), " ", (display_target, "bold"), ".")

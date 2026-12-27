@@ -35,6 +35,8 @@ def render_report(report: Report, *, width: int | None = None, scores: bool = Fa
     if report.rules:
         blocks.append(_rules(report.rules, width))
     blocks.extend(_place(place, width, scores=scores) for place in report.places)
+    if hint := _hidden(report):
+        blocks.append(_hanging(Text(""), Text(hint, style="dim"), width))
     return Text("\n\n").join(blocks)
 
 
@@ -86,6 +88,19 @@ def _rules(rules: Sequence[PinnedRule], width: int | None) -> Text:
     return Text("\n").join(lines)
 
 
+def _hidden(report: Report) -> str:
+    if report.hidden_places:
+        places = len(report.hidden_places)
+        scars = sum(len(place.scars) for place in report.hidden_places)
+        return (
+            f"{places} more place{'' if places == 1 else 's'} with "
+            f"{scars} scar{'' if scars == 1 else 's'}. Add --all to see everything."
+        )
+    if any(place.hidden_scars for place in report.places):
+        return "Add --all to see everything."
+    return ""
+
+
 def _place(place: Place, width: int | None, *, scores: bool) -> Text:
     heading = Text(place.name, style="bold magenta")
     facts = []
@@ -100,6 +115,8 @@ def _place(place: Place, width: int | None, *, scores: bool) -> Text:
     signal_width = 0 if signals <= {"bugfix"} else max(len(signal) for signal in signals)
     for scar in place.scars:
         lines.append(_scar(scar, width, signal_width=signal_width, scores=scores))
+    if place.hidden_scars:
+        lines.append(Text(f"  and {place.hidden_scars} more", style="dim"))
     return Text("\n").join(lines)
 
 
