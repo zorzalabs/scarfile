@@ -3,17 +3,9 @@
 from __future__ import annotations
 
 import pytest
+from symbol_helpers import spans
 
-from scarfile.ast_anchor import extract_symbols
 from scarfile.languages import LANGUAGES, LanguageSpec, language_for_file, parser_for
-
-
-def _spans(source: str, file_path: str) -> dict[str, tuple[str, int, int]]:
-    """Return `{qualname: (kind, start_line, end_line)}` for a source file."""
-    return {
-        sym.qualname: (sym.kind, sym.start_line, sym.end_line)
-        for sym in extract_symbols(source, file_path)
-    }
 
 
 def test_typescript_decorators_count_as_part_of_the_symbol() -> None:
@@ -27,7 +19,7 @@ class Session {
     }
 }
 """
-    assert _spans(source, "session.ts") == {
+    assert spans(source, "session.ts") == {
         "Session": ("class", 1, 8),
         "Session.refresh": ("method", 4, 7),
     }
@@ -47,7 +39,7 @@ const Impl = class {
     stop() {}
 };
 """
-    assert _spans(source, "base.ts") == {
+    assert spans(source, "base.ts") == {
         "Base": ("class", 1, 3),
         "Base.run": ("method", 2, 2),
         "ids": ("function", 5, 7),
@@ -58,7 +50,7 @@ const Impl = class {
 
 def test_typescript_plain_values_are_not_symbols() -> None:
     source = "const limit = 3;\nclass A {\n    size = 1;\n}\n"
-    assert _spans(source, "a.ts") == {"A": ("class", 2, 4)}
+    assert spans(source, "a.ts") == {"A": ("class", 2, 4)}
 
 
 def test_every_registered_extension_belongs_to_one_language() -> None:
@@ -94,7 +86,7 @@ func Map[T any](items []T) []T {
 	return items
 }
 """
-    assert _spans(source, "main.go") == {
+    assert spans(source, "main.go") == {
         "main": ("function", 3, 5),
         "Map": ("function", 7, 9),
     }
@@ -115,7 +107,7 @@ type (
 
 type Stack[T any] struct{ items []T }
 """
-    assert _spans(source, "main.go") == {
+    assert spans(source, "main.go") == {
         "Server": ("type", 3, 5),
         "ID": ("type", 8, 8),
         "Names": ("type", 9, 9),
@@ -135,7 +127,7 @@ func (Server) Name() string { return "" }
 
 func (c *Client) Start() error { return nil }
 """
-    assert _spans(source, "main.go") == {
+    assert spans(source, "main.go") == {
         "Server.Start": ("method", 3, 5),
         "Server.Name": ("method", 7, 7),
         "Client.Start": ("method", 9, 9),
@@ -150,7 +142,7 @@ func (s *Stack[T]) Push(v T) {}
 
 func (p Pair[K, V]) Key() K { return p.k }
 """
-    assert set(_spans(source, "main.go")) == {"Stack.Push", "Pair.Key"}
+    assert set(spans(source, "main.go")) == {"Stack.Push", "Pair.Key"}
 
 
 def test_go_interface_methods() -> None:
@@ -163,7 +155,7 @@ type Store interface {
 	Put(key, value string) error
 }
 """
-    assert _spans(source, "store.go") == {
+    assert spans(source, "store.go") == {
         "Store": ("type", 3, 7),
         "Store.Get": ("method", 5, 5),
         "Store.Put": ("method", 6, 6),
@@ -183,7 +175,7 @@ var (
 	open, closed = func() {}, func() {}
 )
 """
-    assert _spans(source, "main.go") == {
+    assert spans(source, "main.go") == {
         "handler": ("function", 3, 5),
         "open": ("function", 9, 9),
         "closed": ("function", 9, 9),
@@ -206,7 +198,7 @@ func (s *Server) Start() {
 	retry()
 }
 """
-    assert _spans(source, "main.go") == {
+    assert spans(source, "main.go") == {
         "Server.Start": ("method", 3, 13),
         "Server.Start.retry": ("function", 4, 7),
         "Server.Start.retry.wait": ("function", 5, 5),
@@ -226,4 +218,4 @@ func setup() {
 	_ = 1
 }
 """
-    assert set(_spans(source, "main.go")) == {"setup"}
+    assert set(spans(source, "main.go")) == {"setup"}
