@@ -1,19 +1,48 @@
-"""Compare symbol IDs, which look like `src/app.py::Class.method`."""
+"""Compare symbol IDs, which look like `src/app.py::Class.method`.
+
+If a file has several symbols with the same name, parentheses tell them apart:
+`Gson.java::Gson.toJson(Object,Type)`. The name without them stands for all of them.
+"""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
+
+_PARENTHESES_RE = re.compile(r"\([^()]*\)")
+
+
+def plain_id(symbol_id: str) -> str:
+    """Return a symbol ID without the parentheses that tell repeated names apart."""
+    file_part, separator, qualname = symbol_id.partition("::")
+    return f"{file_part}{separator}{_PARENTHESES_RE.sub('', qualname)}"
+
+
+def is_same_symbol(first: str, second: str) -> bool:
+    """Return True if two IDs mean the same symbol, or one means all symbols with that name.
+
+    A scar keeps its ID when an overload is added or removed later, so both forms have to match.
+    """
+    if first == second:
+        return True
+    plain = plain_id(first)
+    return plain == plain_id(second) and plain in (first, second)
 
 
 def ancestor_symbol_ids(symbol_id: str) -> list[str]:
-    """Return enclosing ancestor symbol IDs for a canonical `<file>::<A.B.c>` symbol_id."""
+    """Return enclosing ancestor symbol IDs for a canonical `<file>::<A.B.c>` symbol_id.
+
+    The ancestors of a method inside `A.b(int)` include `A.b`, which stands for every overload.
+    """
     if "::" not in symbol_id:
         return []
     file_part, qualname = symbol_id.split("::", 1)
     parts = qualname.split(".")
     if len(parts) <= 1:
         return []
-    return [f"{file_part}::{'.'.join(parts[:i])}" for i in range(1, len(parts))]
+    ancestors = [f"{file_part}::{'.'.join(parts[:i])}" for i in range(1, len(parts))]
+    # A dict keeps the order and drops duplicates.
+    return list(dict.fromkeys(name for full in ancestors for name in (full, plain_id(full))))
 
 
 class TouchedSymbols:
@@ -30,4 +59,8 @@ class TouchedSymbols:
 
         Something recorded for a class also applies to its methods. An empty ID stands for the whole file.
         """
-        return not symbol_id or symbol_id in self._touched or symbol_id in self._around
+        return (
+            not symbol_id
+            or symbol_id in self._around
+            or any(is_same_symbol(symbol_id, touched) for touched in self._touched)
+        )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
@@ -11,6 +12,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Self
+
+from scarfile.symbol_names import is_same_symbol
 
 DEFAULT_DB_RELATIVE_PATH = Path(".scarfile") / "scarfile.db"
 DEFAULT_RULES_RELATIVE_PATH = Path(".scarfile") / "rules.json"
@@ -107,10 +110,15 @@ def normalize_repo_path(path: str) -> str:
     return normalized.lstrip("/")
 
 
+def _without_spaces(symbol: str) -> str:
+    """Accept `add(int, int)` for the overload stored as `add(int,int)`."""
+    return re.sub(r",\s+", ",", symbol)
+
+
 def canonicalize_symbol_id(file_path: str, symbol: str) -> str:
     """Build a canonical `<file_path>::<symbol>` identifier."""
     norm_file = normalize_repo_path(file_path)
-    cleaned = symbol.strip()
+    cleaned = _without_spaces(symbol.strip())
     if not cleaned:
         return ""
     if "::" in cleaned:
@@ -130,11 +138,13 @@ def symbol_matches(stored_symbol_id: str, file_path: str, symbol_filter: str) ->
     if not cleaned:
         return False
     canonical = canonicalize_symbol_id(file_path, cleaned)
-    if stored_symbol_id == canonical:
+    if is_same_symbol(stored_symbol_id, canonical):
         return True
     if "::" not in cleaned and "." not in cleaned and "::" in stored_symbol_id:
-        _, qualname = stored_symbol_id.split("::", 1)
-        return qualname == cleaned or qualname.endswith(f".{cleaned}")
+        file_part, qualname = stored_symbol_id.split("::", 1)
+        # The last part is enough: "next" finds "Walk.next".
+        last = f"{file_part}::{qualname.rsplit('.', 1)[-1]}"
+        return is_same_symbol(last, f"{file_part}::{_without_spaces(cleaned)}")
     return False
 
 
