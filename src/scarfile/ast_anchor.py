@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from scarfile.diff_text import split_files, split_lines
 from scarfile.languages import language_for_file, parser_for
-from scarfile.symbols import SymbolInfo
+from scarfile.symbols import SymbolInfo, separate_repeated_names
 
 _HUNK_HEADER_RE = re.compile(
     r"^@@\s+-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@"
@@ -46,7 +46,7 @@ def extract_symbols(source: str, file_path: str) -> list[SymbolInfo]:
     if root.has_error:
         return []
 
-    return language.collect_symbols(root, norm_path)
+    return separate_repeated_names(language.collect_symbols(root, norm_path))
 
 
 def _merge_line_numbers(lines: Sequence[int]) -> list[DiffHunkRange]:

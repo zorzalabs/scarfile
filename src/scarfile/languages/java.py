@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from tree_sitter import Node
 
 from scarfile.symbols import SymbolInfo, make_symbol, node_text
@@ -17,6 +19,39 @@ _KINDS: dict[str, str] = {
     "compact_constructor_declaration": "constructor",
     "annotation_type_element_declaration": "method",
 }
+_TYPE_ARGUMENTS_RE = re.compile(r"<[^<>]*>")
+
+
+def _short_type(node: Node | None) -> str:
+    """Return a type without its package, annotations and type arguments, e.g. `Entry[]`."""
+    text = node_text(node)
+    while "<" in text:
+        shorter = _TYPE_ARGUMENTS_RE.sub("", text)
+        if shorter == text:
+            break
+        text = shorter
+    words = text.partition("[")[0].replace(".", " ").split()
+    return (words[-1] if words else "") + "[]" * text.count("[")
+
+
+def _parameter_types(node: Node) -> str | None:
+    """Return what tells overloads apart, e.g. `Object,Type`, or None if there is no parameter list."""
+    parameters = node.child_by_field_name("parameters")
+    if parameters is None or node.type not in ("method_declaration", "constructor_declaration"):
+        return None
+    types: list[str] = []
+    for parameter in parameters.named_children:
+        if parameter.type == "formal_parameter":
+            dimensions = node_text(parameter.child_by_field_name("dimensions")).count("[")
+            types.append(_short_type(parameter.child_by_field_name("type")) + "[]" * dimensions)
+        elif parameter.type == "spread_parameter":
+            written = (
+                child
+                for child in parameter.named_children
+                if child.type not in ("modifiers", "variable_declarator")
+            )
+            types.append(_short_type(next(written, None)) + "[]")
+    return ",".join(types)
 
 
 def _value_kind(node: Node) -> str | None:
@@ -49,7 +84,16 @@ def _walk(
     if kind is not None and name:
         # The type and annotations of a variable sit outside its declarator.
         whole = node.parent if node.type == "variable_declarator" and node.parent else node
-        out.append(make_symbol(whole, file_path=file_path, name=name, scope=scope, kind=kind))
+        out.append(
+            make_symbol(
+                whole,
+                file_path=file_path,
+                name=name,
+                scope=scope,
+                kind=kind,
+                variant=_parameter_types(node),
+            )
+        )
         scope = (*scope, name)
 
     for child in node.named_children:

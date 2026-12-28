@@ -127,3 +127,56 @@ enum Policy {
         "Policy.DEFAULT": ("class", 2, 4),
         "Policy.DEFAULT.apply": ("method", 3, 3),
     }
+
+
+def test_overloads_are_told_apart_by_their_parameter_types() -> None:
+    source = """\
+class Gson {
+    Gson() {}
+    Gson(Builder builder) {}
+    String toJson(Object src) { return ""; }
+    <T extends Comparable<T>> void toJson(final java.util.Map<String, List<T>> map, @Nullable Type type) {}
+    void toJson(Map.Entry<K, V>[] entries, int counts[], String... rest) {}
+    void close() {}
+}
+"""
+    assert list(spans(source, "Gson.java")) == [
+        "Gson",
+        "Gson.Gson()",
+        "Gson.Gson(Builder)",
+        "Gson.toJson(Object)",
+        "Gson.toJson(Map,Type)",
+        "Gson.toJson(Entry[],int[],String[])",
+        "Gson.close",
+    ]
+
+
+def test_a_name_used_once_stays_short_when_its_parameters_change() -> None:
+    before = spans("class A { void run(int a) {} }", "A.java")
+    after = spans("class A { void run(int a, long b) {} }", "A.java")
+    assert list(before) == list(after) == ["A", "A.run"]
+
+
+def test_symbols_inside_an_overload_use_its_full_name() -> None:
+    source = """\
+class A {
+    void add(int x) {
+        Runnable undo = () -> {};
+    }
+    void add(long x) {
+        Runnable undo = () -> {};
+    }
+}
+"""
+    assert list(spans(source, "A.java")) == [
+        "A",
+        "A.add(int)",
+        "A.add(int).undo",
+        "A.add(long)",
+        "A.add(long).undo",
+    ]
+
+
+def test_same_method_in_two_classes_is_not_an_overload() -> None:
+    source = "class A { void run(int a) {} }\nclass B { void run(long b) {} }\n"
+    assert list(spans(source, "A.java")) == ["A", "A.run", "B", "B.run"]
