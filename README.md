@@ -127,7 +127,7 @@ On `main`, coming in 0.2.0: every command and MCP tool shows the most important 
 - recent: after a year it counts half as much, after two years a quarter
 - one of several in the same function, above all if a fix there was reverted
 
-Tests, docs and CI files count less than code, and so do commits that change many places at once.
+Tests (including `mod tests` in Rust), docs, CI files, `pom.xml` and Gradle files count less than code, and so do commits that change many places at once.
 
 `scarfile top` lists the most fragile functions and files in that order:
 

@@ -149,7 +149,10 @@ def test_a_rust_unit_test_ranks_below_the_code_it_tests() -> None:
     assert names(rank_scars([test, code], now=NOW)) == ["code", "test"]
 
 
-@pytest.mark.parametrize("path", ["tests/test_app.py", "docs/api.md", ".github/workflows/ci.yml"])
+@pytest.mark.parametrize(
+    "path",
+    ["tests/test_app.py", "docs/api.md", ".github/workflows/ci.yml", "gson/pom.xml", "build.gradle"],
+)
 def test_a_support_file_ranks_below_the_code(path: str) -> None:
     support = scar("support", file_path=path)
 

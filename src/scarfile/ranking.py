@@ -36,7 +36,7 @@ SEVERITY_RANK: dict[str, int] = {
 
 _SEVERITY_WEIGHT: dict[str, float] = {"critical": 1.0, "high": 1.0, "medium": 0.6, "low": 0.3}
 
-# Tests, docs and CI get fixed along with the code, but breaking them doesn't break it for users.
+# Tests, docs, CI and Java build files get fixed along with the code, but breaking them doesn't break it for users.
 SUPPORT_FILE_WEIGHT = 0.25
 
 # The lowest total score for a risk level. A plain bugfix from today scores about 0.25 and a revert 0.95,
@@ -65,6 +65,16 @@ _CI_FILES: frozenset[str] = frozenset(
         "azure-pipelines.yml",
         "jenkinsfile",
         "makefile",
+    }
+)
+# Maven and Gradle files are mostly versions and plugin settings, which change along with other fixes.
+_JAVA_BUILD_FILES: frozenset[str] = frozenset(
+    {
+        "build.gradle",
+        "build.gradle.kts",
+        "pom.xml",
+        "settings.gradle",
+        "settings.gradle.kts",
     }
 )
 
@@ -176,13 +186,14 @@ def is_test_symbol(symbol_id: str) -> bool:
 
 
 def is_support_file(file_path: str) -> bool:
-    """Return True for tests, docs and CI configuration, judged by the path."""
+    """Return True for tests, docs, CI and Java build configuration, judged by the path."""
     path = PurePosixPath(file_path.lower())
     return (
         is_test_file(file_path)
         or path.suffix in _DOCS_EXTENSIONS
         or path.parts[0] in _CI_DIRECTORIES
         or path.name in _CI_FILES
+        or path.name in _JAVA_BUILD_FILES
     )
 
 
