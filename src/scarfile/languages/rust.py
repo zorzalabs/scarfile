@@ -8,13 +8,15 @@ from scarfile.symbols import SymbolInfo, make_symbol, node_text
 
 _KINDS: dict[str, str] = {
     "function_item": "function",
+    "function_signature_item": "function",
     "struct_item": "struct",
     "enum_item": "enum",
     "union_item": "union",
+    "trait_item": "trait",
     "type_item": "type",
     "impl_item": "impl",
 }
-_TYPES_WITH_METHODS: frozenset[str] = frozenset({"impl_item"})
+_TYPES_WITH_METHODS: frozenset[str] = frozenset({"impl_item", "trait_item"})
 
 
 def _type_name(node: Node | None) -> str:

@@ -101,3 +101,27 @@ def test_impl_block_belongs_to_its_type_between_the_methods() -> None:
 )
 def test_impl_header_gives_the_type_name(header: str, type_name: str) -> None:
     assert set(spans(f"{header} {{ fn go() {{}} }}", "a.rs")) == {type_name, f"{type_name}.go"}
+
+
+def test_trait_methods_with_and_without_a_body() -> None:
+    source = """\
+pub trait Matcher {
+    type Error;
+
+    fn find(&self, text: &[u8]) -> Option<Match>;
+
+    fn is_match(&self, text: &[u8]) -> bool {
+        self.find(text).is_some()
+    }
+}
+"""
+    assert spans(source, "matcher.rs") == {
+        "Matcher": ("trait", 1, 9),
+        "Matcher.find": ("method", 4, 4),
+        "Matcher.is_match": ("method", 6, 8),
+    }
+
+
+def test_functions_declared_in_an_extern_block() -> None:
+    source = 'extern "C" {\n    fn isatty(fd: i32) -> i32;\n}\n'
+    assert spans(source, "libc.rs") == {"isatty": ("function", 2, 2)}
