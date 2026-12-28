@@ -81,3 +81,49 @@ enum Mode {
         "Mode.cost": ("method", 28, 28),
         "Beta.since": ("method", 32, 32),
     }
+
+
+def test_variables_that_hold_a_lambda_or_an_anonymous_class() -> None:
+    source = """\
+class Adapters {
+    @Deprecated
+    static final Adapter<Bits> BITS = new Adapter<Bits>() {
+        public Bits read(Reader in) { return null; }
+    };
+    static final Adapter<Url> URL = new UrlAdapter();
+    static final Supplier<Bits> EMPTY = () -> null;
+    int size = 3;
+
+    void run() {
+        Runnable stop = () -> {};
+        queue.add(new Task() {
+            public void call() {}
+        });
+    }
+}
+"""
+    assert spans(source, "Adapters.java") == {
+        "Adapters": ("class", 1, 16),
+        "Adapters.BITS": ("class", 2, 5),
+        "Adapters.BITS.read": ("method", 4, 4),
+        "Adapters.EMPTY": ("function", 7, 7),
+        "Adapters.run": ("method", 10, 15),
+        "Adapters.run.stop": ("function", 11, 11),
+        "Adapters.run.call": ("method", 13, 13),
+    }
+
+
+def test_enum_constants_with_their_own_methods() -> None:
+    source = """\
+enum Policy {
+    DEFAULT {
+        String apply(Long value) { return null; }
+    },
+    NONE;
+}
+"""
+    assert spans(source, "Policy.java") == {
+        "Policy": ("enum", 1, 6),
+        "Policy.DEFAULT": ("class", 2, 4),
+        "Policy.DEFAULT.apply": ("method", 3, 3),
+    }
