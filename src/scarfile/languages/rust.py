@@ -12,7 +12,40 @@ _KINDS: dict[str, str] = {
     "enum_item": "enum",
     "union_item": "union",
     "type_item": "type",
+    "impl_item": "impl",
 }
+_TYPES_WITH_METHODS: frozenset[str] = frozenset({"impl_item"})
+
+
+def _type_name(node: Node | None) -> str:
+    """Return the bare name of a type, e.g. `Walk` for `&mut walk::Walk<P>`.
+
+    Returns "" for types without a name of their own, such as tuples and slices.
+    """
+    while node is not None:
+        match node.type:
+            case "type_identifier" | "primitive_type":
+                return node_text(node)
+            case "generic_type" | "reference_type":
+                node = node.child_by_field_name("type")
+            case "scoped_type_identifier":
+                node = node.child_by_field_name("name")
+            case "dynamic_type":
+                node = node.child_by_field_name("trait")
+            case "bounded_type":  # dyn Read + Send
+                node = node.named_children[0]
+            case _:
+                return ""
+    return ""
+
+
+def _name(node: Node) -> str:
+    """Return a definition's name. An impl block goes by the type it is for."""
+    if node.type != "impl_item":
+        return node_text(node.child_by_field_name("name"))
+    return _type_name(node.child_by_field_name("type")) or _type_name(
+        node.child_by_field_name("trait")
+    )
 
 
 def _walk(
@@ -21,16 +54,19 @@ def _walk(
     file_path: str,
     scope: tuple[str, ...],
     out: list[SymbolInfo],
+    in_type: bool = False,
 ) -> None:
     kind = _KINDS.get(node.type)
-    if kind is not None:
-        name = node_text(node.child_by_field_name("name"))
-        if name:
-            out.append(make_symbol(node, file_path=file_path, name=name, scope=scope, kind=kind))
-            scope = (*scope, name)
+    name = _name(node) if kind is not None else ""
+    if kind is not None and name:
+        if kind == "function" and in_type:
+            kind = "method"
+        out.append(make_symbol(node, file_path=file_path, name=name, scope=scope, kind=kind))
+        scope = (*scope, name)
+        in_type = node.type in _TYPES_WITH_METHODS
 
     for child in node.named_children:
-        _walk(child, file_path=file_path, scope=scope, out=out)
+        _walk(child, file_path=file_path, scope=scope, out=out, in_type=in_type)
 
 
 def collect_symbols(root: Node, file_path: str) -> list[SymbolInfo]:
