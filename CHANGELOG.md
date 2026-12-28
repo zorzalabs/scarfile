@@ -2,13 +2,20 @@
 
 ## Unreleased
 
-**Changed:** `scarfile check --strict` now fails with exit code 3 when the repository was never scanned. Before, it passed without checking anything. If you use the pre-commit hook or `--strict` in CI, run `scarfile scan` first.
+### Behaviour changes
 
-**Changed:** `scan` records far fewer scars, because it no longer counts history that isn't about fragile code. On the last 600 commits of gin, Flask and ripgrep, 64% to 87% of the scars are gone.
+Check these before you upgrade, especially if a script or CI job runs scarfile.
 
-**Changed:** `explain`, `check`, `scan` and the MCP tools show the most important scar first, not the one with the clearest commit message. The order depends on how serious and recent a scar is, and on how often the same place broke. Tests, docs, CI files and very large commits count less.
+- `check --strict` fails with exit code 3 when the repository was never scanned. Before, it passed without checking anything. If you use the pre-commit hook or `--strict` in CI, run `scarfile scan` first.
+- `explain` fails with exit code 1 for a file or symbol that doesn't exist, and suggests similar names. Before, it said there were no scars.
+- `explain` prints a summary and the scars of each function instead of one long table, and folds what matters less. For `context.go` in gin, that's about 30 lines instead of over 250. If you read the output in a script, use the new `--format json`.
+- `scan` records far fewer scars, because it no longer counts history that isn't about fragile code. On the last 600 commits of gin, Flask and ripgrep, 64% to 87% of the scars are gone.
+- `explain`, `check`, `scan` and the MCP tools show the most important scar first, not the one with the clearest commit message. The order depends on how serious and recent a scar is, and on how often the same place broke. Tests, docs, CI files, `pom.xml`, Gradle files and very large commits count less.
+- In Go, Rust and Java files, and in files with syntax errors, scars belong to a function or type. `check` only warns when you change that one, not for every change in the file.
+- Symbol names can have parentheses, such as `Gson.toJson(Object,Type)`, if a Java or Rust file uses the same name more than once. The name without them still works everywhere.
+- An index from an older version has to be rebuilt with `scarfile scan`. `check`, `explain` and the MCP server say so.
 
-**Changed:** `scarfile explain` prints a summary and the scars of each function instead of one long table, and folds what matters less. For `context.go` in gin, that's about 30 lines instead of over 250. A file or symbol that doesn't exist is now an error with exit code 1, and suggests similar names. If you read the output in a script, use the new `--format json`.
+### New and fixed
 
 - `explain` says how risky a change is, how often the place broke and when last. `--all` and `--limit` show more or less.
 - `explain <commit>` shows what a commit fixed and where. `--diff` prints what it changed in the function.
@@ -25,8 +32,12 @@
 - Keywords that only appear in the commit body score lower. `chore`, `ci`, `build` and `test` commits need one in the subject.
 - `.scarfile/ignore` and `scan --exclude` leave out your own paths, with the same patterns as `.gitignore`.
 - `scan` says how many commits and files it skipped, and why.
-- After an upgrade that changes the index, `check`, `explain` and the MCP server ask you to run `scarfile scan` again, which rebuilds it.
 - Go support: scars and pinned rules now attach to functions, methods, types, interface methods, function variables and named closures.
+- Rust support: functions, structs, enums, unions, traits, type aliases, modules, macros, named closures, and `impl` methods named after their type. Attributes count as part of the symbol.
+- Java support: classes, interfaces, records, enums, annotation types, constructors and methods, with their annotations. Anonymous classes and lambdas are named after their variable.
+- Overloads in Java, and the same method from two traits in Rust, have their own scars and rules. A rule pinned to the plain name covers all of them.
+- A syntax error no longer costs a file all of its functions, so `check` works in the middle of an edit.
+- Unit tests in a Rust `tests` module count less than the code next to them.
 - Scanning again replaces a commit's old scars. Before, upgrading could leave the same fix listed twice.
 - Text in square brackets, such as `list[str]` or `[/api]`, is printed as written. Before, it could disappear or crash the command.
 - `check` finds the scars and rules of files with accents or other non-ASCII characters in their name, and `scan` attaches those scars to functions. Before, `check` found nothing for them.
