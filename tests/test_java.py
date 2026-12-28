@@ -113,6 +113,23 @@ class Adapters {
     }
 
 
+def test_anonymous_class_with_a_call_behind_it() -> None:
+    source = """\
+class Adapters {
+    static final Adapter<Url> URL =
+        new Adapter<Url>() {
+            Url read(Reader in) { return null; }
+        }.nullSafe().lenient();
+    static final String NAME = url.toString();
+}
+"""
+    assert spans(source, "Adapters.java") == {
+        "Adapters": ("class", 1, 7),
+        "Adapters.URL": ("class", 2, 5),
+        "Adapters.URL.read": ("method", 4, 4),
+    }
+
+
 def test_enum_constants_with_their_own_methods() -> None:
     source = """\
 enum Policy {

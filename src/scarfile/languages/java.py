@@ -61,6 +61,8 @@ def _value_kind(node: Node) -> str | None:
     if node.type != "variable_declarator":
         return None
     value = node.child_by_field_name("value")
+    while value is not None and value.type == "method_invocation":
+        value = value.child_by_field_name("object")  # new Adapter() {...}.nullSafe()
     if value is None:
         return None
     if value.type == "lambda_expression":
