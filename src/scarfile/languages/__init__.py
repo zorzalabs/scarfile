@@ -8,12 +8,13 @@ from functools import cache
 from pathlib import Path
 
 import tree_sitter_go
+import tree_sitter_java
 import tree_sitter_python
 import tree_sitter_rust
 import tree_sitter_typescript
 from tree_sitter import Language, Node, Parser
 
-from scarfile.languages import go, python, rust, typescript
+from scarfile.languages import go, java, python, rust, typescript
 from scarfile.symbols import SymbolInfo
 
 
@@ -58,6 +59,12 @@ LANGUAGES: tuple[LanguageSpec, ...] = (
         extensions=frozenset({".rs"}),
         grammar=tree_sitter_rust.language,
         collect_symbols=rust.collect_symbols,
+    ),
+    LanguageSpec(
+        key="java",
+        extensions=frozenset({".java"}),
+        grammar=tree_sitter_java.language,
+        collect_symbols=java.collect_symbols,
     ),
 )
 
