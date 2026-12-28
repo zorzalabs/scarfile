@@ -125,3 +125,27 @@ pub trait Matcher {
 def test_functions_declared_in_an_extern_block() -> None:
     source = 'extern "C" {\n    fn isatty(fd: i32) -> i32;\n}\n'
     assert spans(source, "libc.rs") == {"isatty": ("function", 2, 2)}
+
+
+def test_inline_modules_scope_their_items() -> None:
+    source = """\
+mod walk;
+
+mod imp {
+    pub struct Dir;
+
+    impl Dir {
+        fn open() {}
+    }
+}
+"""
+    assert spans(source, "lib.rs") == {
+        "imp": ("module", 3, 9),
+        "imp.Dir": ("impl", 6, 8),
+        "imp.Dir.open": ("method", 7, 7),
+    }
+
+
+def test_macros() -> None:
+    source = "macro_rules! err {\n    ($($tt:tt)*) => { Err(From::from(format!($($tt)*))) };\n}\n"
+    assert spans(source, "macros.rs") == {"err": ("macro", 1, 3)}

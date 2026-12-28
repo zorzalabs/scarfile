@@ -15,6 +15,8 @@ _KINDS: dict[str, str] = {
     "trait_item": "trait",
     "type_item": "type",
     "impl_item": "impl",
+    "mod_item": "module",
+    "macro_definition": "macro",
 }
 _TYPES_WITH_METHODS: frozenset[str] = frozenset({"impl_item", "trait_item"})
 
@@ -43,6 +45,8 @@ def _type_name(node: Node | None) -> str:
 
 def _name(node: Node) -> str:
     """Return a definition's name. An impl block goes by the type it is for."""
+    if node.type == "mod_item" and node.child_by_field_name("body") is None:
+        return ""  # `mod walk;` only points to another file.
     if node.type != "impl_item":
         return node_text(node.child_by_field_name("name"))
     return _type_name(node.child_by_field_name("type")) or _type_name(
