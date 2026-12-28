@@ -182,3 +182,19 @@ fn main() {}
 def test_attributes_of_a_skipped_item_stay_with_it() -> None:
     source = "#[cfg(unix)]\nuse std::os::unix;\nfn main() {}\n"
     assert spans(source, "a.rs") == {"main": ("function", 3, 3)}
+
+
+def test_named_closures_are_functions() -> None:
+    source = """\
+fn run() {
+    let limit = 3;
+    let retry = |n: usize| {
+        n < limit
+    };
+    items.iter().map(|x| x + 1);
+}
+"""
+    assert spans(source, "a.rs") == {
+        "run": ("function", 1, 7),
+        "run.retry": ("function", 3, 5),
+    }

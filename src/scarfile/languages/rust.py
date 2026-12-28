@@ -9,6 +9,7 @@ from scarfile.symbols import SymbolInfo, make_symbol, node_text
 _KINDS: dict[str, str] = {
     "function_item": "function",
     "function_signature_item": "function",
+    "let_declaration": "function",
     "struct_item": "struct",
     "enum_item": "enum",
     "union_item": "union",
@@ -44,8 +45,19 @@ def _type_name(node: Node | None) -> str:
     return ""
 
 
+def _closure_name(binding: Node) -> str:
+    """Return the variable a closure is bound to, or "" if the value isn't a closure."""
+    value = binding.child_by_field_name("value")
+    pattern = binding.child_by_field_name("pattern")
+    if value is None or value.type != "closure_expression":
+        return ""
+    return node_text(pattern) if pattern is not None and pattern.type == "identifier" else ""
+
+
 def _name(node: Node) -> str:
     """Return a definition's name. An impl block goes by the type it is for."""
+    if node.type == "let_declaration":
+        return _closure_name(node)
     if node.type == "mod_item" and node.child_by_field_name("body") is None:
         return ""  # `mod walk;` only points to another file.
     if node.type != "impl_item":
