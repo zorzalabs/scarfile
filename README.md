@@ -242,10 +242,14 @@ Tree-sitter AST symbol anchoring (functions, classes, methods, and nested defini
 - Python: `.py`
 - TypeScript / JavaScript: `.ts`, `.tsx`, `.js`, `.jsx` (plus `.mts`, `.cts`, `.mjs`, `.cjs`)
 - Go: `.go` (on `main`, coming in 0.2.0)
+- Rust: `.rs` (on `main`, coming in 0.2.0)
+- Java: `.java` (on `main`, coming in 0.2.0)
 
-Go methods are named after their receiver, so a method on `*Context` is `context.go::Context.Copy`. A rule pinned to a Go type also covers its methods in the same file.
+Go and Rust methods are named after their type, so a method on `*Context` is `context.go::Context.Copy`, and one in `impl Walk` is `walk.rs::Walk.next`. A rule pinned to a type also covers its methods in the same file.
 
-Any other file extension—or any file with syntax errors—automatically falls back to file-level anchoring.
+If a file has several methods with the same name, the parameter types or the trait tell them apart, as in `Gson.java::Gson.toJson(Object,Type)` or `error.rs::Error.fmt(Display)`. `Gson.toJson` stands for all of them, in `explain` as well as in `pin`. In a shell, put names with parentheses in quotes.
+
+A file with syntax errors keeps the functions that are still clear, so `check` works while you're in the middle of an edit. Everything else, and any other file type, is attached to the whole file.
 
 ## Storage Layout
 
