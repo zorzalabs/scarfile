@@ -45,6 +45,20 @@ def _type_name(node: Node | None) -> str:
     return ""
 
 
+def _trait_label(trait: Node | None) -> str | None:
+    """Return what tells trait methods of one type apart, e.g. `From<Error>` for `From<io::Error>`."""
+    label = _type_name(trait)
+    if trait is None or not label:
+        return None
+    arguments = trait.child_by_field_name("type_arguments")
+    names = [
+        _type_name(argument) or "_"
+        for argument in (arguments.named_children if arguments is not None else [])
+        if argument.type != "lifetime"
+    ]
+    return f"{label}<{','.join(names)}>" if names else label
+
+
 def _closure_name(binding: Node) -> str:
     """Return the variable a closure is bound to, or "" if the value isn't a closure."""
     value = binding.child_by_field_name("value")
@@ -74,6 +88,7 @@ def _walk(
     scope: tuple[str, ...],
     out: list[SymbolInfo],
     in_type: bool = False,
+    trait: str | None = None,
     start_line: int | None = None,
 ) -> None:
     kind = _KINDS.get(node.type)
@@ -89,8 +104,10 @@ def _walk(
                 scope=scope,
                 kind=kind,
                 start_line=start_line,
+                variant=trait,
             )
         )
+        trait = _trait_label(node.child_by_field_name("trait"))
         scope = (*scope, name)
         in_type = node.type in _TYPES_WITH_METHODS
 
@@ -109,6 +126,7 @@ def _walk(
             scope=scope,
             out=out,
             in_type=in_type,
+            trait=trait,
             start_line=attribute_line,
         )
         attribute_line = None

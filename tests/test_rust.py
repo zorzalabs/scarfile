@@ -198,3 +198,49 @@ fn run() {
         "run": ("function", 1, 7),
         "run.retry": ("function", 3, 5),
     }
+
+
+def test_same_method_from_two_traits() -> None:
+    source = """\
+impl Error {
+    fn kind(&self) {}
+    fn len(&self) {}
+}
+impl fmt::Debug for Error {
+    fn fmt(&self) {}
+}
+impl<'a> fmt::Display for Error {
+    fn fmt(&self) {
+        fn inner() {}
+    }
+}
+impl From<io::Error> for Error {
+    fn from(err: io::Error) -> Error { todo!() }
+}
+impl<'a> From<&'a str> for Error {
+    fn from(err: &'a str) -> Error { todo!() }
+}
+impl ExactSizeIterator for Error {
+    fn len(&self) {}
+}
+impl Drop for Error {
+    fn drop(&mut self) {}
+}
+"""
+    assert list(spans(source, "error.rs")) == [
+        "Error",
+        "Error.kind",
+        "Error.len",
+        "Error.fmt(Debug)",
+        "Error.fmt(Display)",
+        "Error.fmt(Display).inner",
+        "Error.from(From<Error>)",
+        "Error.from(From<str>)",
+        "Error.len(ExactSizeIterator)",
+        "Error.drop",
+    ]
+
+
+def test_items_behind_different_cfg_attributes_share_one_name() -> None:
+    source = "#[cfg(unix)]\nfn open() {}\n\n#[cfg(windows)]\nfn open() {}\n"
+    assert [s.symbol_id for s in extract_symbols(source, "a.rs")] == ["a.rs::open", "a.rs::open"]
