@@ -166,6 +166,15 @@ def is_test_file(file_path: str) -> bool:
     return _TEST_NAME_RE.match(path.name) is not None
 
 
+def is_test_symbol(symbol_id: str) -> bool:
+    """Return True for Rust unit tests, which live in a `tests` module next to the code."""
+    file_path, _, qualname = symbol_id.partition("::")
+    if PurePosixPath(file_path).suffix.lower() != ".rs":
+        return False
+    parts = qualname.split(".")
+    return "tests" in parts or parts[0] == "test"
+
+
 def is_support_file(file_path: str) -> bool:
     """Return True for tests, docs and CI configuration, judged by the path."""
     path = PurePosixPath(file_path.lower())
@@ -284,6 +293,7 @@ def rank_scars(
                 repeats=repeats.factor(detail),
                 location=SUPPORT_FILE_WEIGHT
                 if is_support_file(detail.invariant.file_path)
+                or is_test_symbol(detail.invariant.symbol_id)
                 else 1.0,
                 focus=1.0 if detail.invariant.signal_type == "hotspot" else _focus(detail.commit_spread),
             ),

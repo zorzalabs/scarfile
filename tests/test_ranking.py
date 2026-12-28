@@ -13,6 +13,7 @@ from scarfile.ranking import (
     RankedScar,
     is_support_file,
     is_test_file,
+    is_test_symbol,
     rank_scars,
     rank_spots,
 )
@@ -124,6 +125,28 @@ def test_docs_and_ci_are_support_files(path: str) -> None:
 @pytest.mark.parametrize("path", ["src/docs.py", "Cargo.toml", "docs/conf.py", "requirements.txt"])
 def test_other_files_are_not_support_files(path: str) -> None:
     assert not is_support_file(path)
+
+
+@pytest.mark.parametrize(
+    "symbol_id",
+    ["src/walk.rs::tests", "src/walk.rs::tests.finds_links", "src/a.rs::imp.tests.t", "a.rs::test.t"],
+)
+def test_rust_unit_tests_are_recognised(symbol_id: str) -> None:
+    assert is_test_symbol(symbol_id)
+
+
+@pytest.mark.parametrize(
+    "symbol_id", ["", "src/walk.rs::Walk.next", "src/a.rs::Matcher.test", "src/app.py::tests.run"]
+)
+def test_other_symbols_are_not_rust_unit_tests(symbol_id: str) -> None:
+    assert not is_test_symbol(symbol_id)
+
+
+def test_a_rust_unit_test_ranks_below_the_code_it_tests() -> None:
+    test = scar("test", file_path="walk.rs", symbol="tests.finds_links")
+    code = scar("code", file_path="walk.rs", symbol="Walk.next", days_old=300)
+
+    assert names(rank_scars([test, code], now=NOW)) == ["code", "test"]
 
 
 @pytest.mark.parametrize("path", ["tests/test_app.py", "docs/api.md", ".github/workflows/ci.yml"])
