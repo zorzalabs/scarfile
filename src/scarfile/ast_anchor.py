@@ -6,6 +6,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from scarfile.broken_source import trusted_symbols
 from scarfile.diff_text import split_files, split_lines
 from scarfile.languages import language_for_file, parser_for
 from scarfile.symbols import SymbolInfo, separate_repeated_names
@@ -33,8 +34,8 @@ def _normalize_path(file_path: str) -> str:
 def extract_symbols(source: str, file_path: str) -> list[SymbolInfo]:
     """Extract top-level and nested symbols from source code using Tree-sitter.
 
-    Returns an empty list for unsupported file extensions, empty sources, or
-    files with syntax errors (allowing callers to fall back to file-level anchoring).
+    Returns an empty list for unsupported file extensions and empty sources (allowing callers to
+    fall back to file-level anchoring). A file with syntax errors keeps the symbols that are still clear.
     """
     norm_path = _normalize_path(file_path)
     language = language_for_file(norm_path)
@@ -43,10 +44,10 @@ def extract_symbols(source: str, file_path: str) -> list[SymbolInfo]:
 
     tree = parser_for(language).parse(source.encode("utf-8", errors="replace"))
     root = tree.root_node
+    symbols = language.collect_symbols(root, norm_path)
     if root.has_error:
-        return []
-
-    return separate_repeated_names(language.collect_symbols(root, norm_path))
+        symbols = trusted_symbols(symbols, root, split_lines(source))
+    return separate_repeated_names(symbols)
 
 
 def _merge_line_numbers(lines: Sequence[int]) -> list[DiffHunkRange]:

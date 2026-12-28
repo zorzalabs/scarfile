@@ -73,7 +73,7 @@ def separate_repeated_names(symbols: Sequence[SymbolInfo]) -> list[SymbolInfo]:
     separated: list[SymbolInfo] = []
     around: list[tuple[SymbolInfo, str]] = []  # The enclosing symbols, with their new names.
     for symbol in symbols:
-        while around and not _encloses(around[-1][0], symbol):
+        while around and not encloses(around[-1][0], symbol):
             around.pop()
         qualname = symbol.qualname
         if around:
@@ -88,7 +88,8 @@ def separate_repeated_names(symbols: Sequence[SymbolInfo]) -> list[SymbolInfo]:
     return separated
 
 
-def _encloses(outer: SymbolInfo, inner: SymbolInfo) -> bool:
+def encloses(outer: SymbolInfo, inner: SymbolInfo) -> bool:
+    """Return True if `inner` is defined inside `outer`, by its lines and its name."""
     return (
         outer.start_line <= inner.start_line
         and inner.end_line <= outer.end_line

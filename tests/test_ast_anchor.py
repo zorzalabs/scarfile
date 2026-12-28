@@ -140,14 +140,11 @@ export function Banner({ title }) {
     assert jsx_ids == {"legacy/Banner.jsx::Banner"}
 
 
-def test_graceful_fallback_for_unsupported_extensions_and_syntax_errors() -> None:
-    """Unsupported extensions and syntax errors return empty symbol lists safely."""
+def test_graceful_fallback_for_unsupported_extensions_and_unreadable_code() -> None:
+    """Unsupported extensions and code without a clear symbol return empty lists safely."""
     assert extract_symbols("key: value\n", "config/settings.yaml") == []
     assert extract_symbols("# Title\nBody\n", "README.md") == []
     assert extract_symbols("", "src/empty.py") == []
-
-    broken_py = "def broken(:\n    return 1\n"
-    assert extract_symbols(broken_py, "src/broken.py") == []
 
     broken_ts = "export function bad( { return 1; }\n"
     assert extract_symbols(broken_ts, "src/broken.ts") == []
