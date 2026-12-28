@@ -149,3 +149,36 @@ mod imp {
 def test_macros() -> None:
     source = "macro_rules! err {\n    ($($tt:tt)*) => { Err(From::from(format!($($tt)*))) };\n}\n"
     assert spans(source, "macros.rs") == {"err": ("macro", 1, 3)}
+
+
+def test_attributes_count_as_part_of_the_symbol() -> None:
+    source = """\
+#![allow(dead_code)]
+
+#[derive(Debug)]
+// Kept small on purpose.
+#[repr(C)]
+struct Flags(u8);
+
+impl Flags {
+    #[inline]
+    fn bits(&self) -> u8 { self.0 }
+
+    fn raw(&self) -> u8 { self.0 }
+}
+
+// Unrelated comment.
+fn main() {}
+"""
+    assert [(s.qualname, s.start_line, s.end_line) for s in extract_symbols(source, "a.rs")] == [
+        ("Flags", 3, 6),
+        ("Flags", 8, 13),
+        ("Flags.bits", 9, 10),
+        ("Flags.raw", 12, 12),
+        ("main", 16, 16),
+    ]
+
+
+def test_attributes_of_a_skipped_item_stay_with_it() -> None:
+    source = "#[cfg(unix)]\nuse std::os::unix;\nfn main() {}\n"
+    assert spans(source, "a.rs") == {"main": ("function", 3, 3)}

@@ -18,6 +18,7 @@ _KINDS: dict[str, str] = {
     "mod_item": "module",
     "macro_definition": "macro",
 }
+_COMMENTS: frozenset[str] = frozenset({"line_comment", "block_comment"})
 _TYPES_WITH_METHODS: frozenset[str] = frozenset({"impl_item", "trait_item"})
 
 
@@ -61,18 +62,44 @@ def _walk(
     scope: tuple[str, ...],
     out: list[SymbolInfo],
     in_type: bool = False,
+    start_line: int | None = None,
 ) -> None:
     kind = _KINDS.get(node.type)
     name = _name(node) if kind is not None else ""
     if kind is not None and name:
         if kind == "function" and in_type:
             kind = "method"
-        out.append(make_symbol(node, file_path=file_path, name=name, scope=scope, kind=kind))
+        out.append(
+            make_symbol(
+                node,
+                file_path=file_path,
+                name=name,
+                scope=scope,
+                kind=kind,
+                start_line=start_line,
+            )
+        )
         scope = (*scope, name)
         in_type = node.type in _TYPES_WITH_METHODS
 
+    # Attributes are siblings in front of the item they belong to.
+    attribute_line: int | None = None
     for child in node.named_children:
-        _walk(child, file_path=file_path, scope=scope, out=out, in_type=in_type)
+        if child.type == "attribute_item":
+            if attribute_line is None:
+                attribute_line = child.start_point.row + 1
+            continue
+        if child.type in _COMMENTS:
+            continue
+        _walk(
+            child,
+            file_path=file_path,
+            scope=scope,
+            out=out,
+            in_type=in_type,
+            start_line=attribute_line,
+        )
+        attribute_line = None
 
 
 def collect_symbols(root: Node, file_path: str) -> list[SymbolInfo]:
