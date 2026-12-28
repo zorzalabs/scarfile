@@ -12,6 +12,10 @@ _KINDS: dict[str, str] = {
     "record_declaration": "record",
     "enum_declaration": "enum",
     "annotation_type_declaration": "annotation",
+    "method_declaration": "method",
+    "constructor_declaration": "constructor",
+    "compact_constructor_declaration": "constructor",
+    "annotation_type_element_declaration": "method",
 }
 
 
