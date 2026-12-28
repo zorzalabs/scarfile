@@ -7,7 +7,6 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
-from scarfile.ast_anchor import ancestor_symbol_ids
 from scarfile.ranking import (
     DEFAULT_HALF_LIFE_DAYS,
     FragileSpot,
@@ -22,6 +21,7 @@ from scarfile.store import (
     canonicalize_symbol_id,
     symbol_matches,
 )
+from scarfile.symbol_names import ancestor_symbol_ids
 
 PLACES_SHOWN = 5
 SCARS_SHOWN_PER_PLACE = 2

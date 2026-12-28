@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from scarfile.ast_anchor import (
-    ancestor_symbol_ids,
     extract_symbols,
     map_line_ranges_to_symbols,
     parse_multi_file_diff,
@@ -26,6 +25,7 @@ from scarfile.store import (
     ScarStore,
     is_index_outdated,
 )
+from scarfile.symbol_names import TouchedSymbols
 
 
 @dataclass(frozen=True)
@@ -137,8 +137,7 @@ def check_repository(
     targets: list[FileCheckTarget] = []
     warnings: list[CheckWarning] = []
     details: list[InvariantDetail] = []
-    # Symbols whose scars apply to this change, for each file.
-    matching_symbols: dict[str, set[str]] = {}
+    touched_by_file: dict[str, TouchedSymbols] = {}
 
     store: ScarStore | None = ScarStore(resolved_db) if db_exists else None
     try:
@@ -160,35 +159,18 @@ def check_repository(
                 )
             )
 
-            # Match exact touched symbols as well as enclosing ancestor symbols (e.g., class rules).
-            match_symbol_set: set[str] = set(touched_symbol_ids)
-            for sym_id in touched_symbol_ids:
-                match_symbol_set.update(ancestor_symbol_ids(sym_id))
-            matching_symbols[file_path] = match_symbol_set
+            touched = TouchedSymbols(touched_symbol_ids)
+            touched_by_file[file_path] = touched
 
             # Pinned rules come before anything from git history.
             for rule in rules_by_file.get(file_path, []):
-                if not rule.symbol_id:
-                    warnings.append(
-                        CheckWarning(
-                            kind="pinned_rule",
-                            file_path=file_path,
-                            symbol_id="",
-                            matched_via=file_path,
-                            signal_type="pinned",
-                            confidence=1.0,
-                            message=rule.rule,
-                            authored_at=rule.created_at,
-                            rule_id=rule.id,
-                        )
-                    )
-                elif rule.symbol_id in match_symbol_set:
+                if touched.is_covered_by(rule.symbol_id):
                     warnings.append(
                         CheckWarning(
                             kind="pinned_rule",
                             file_path=file_path,
                             symbol_id=rule.symbol_id,
-                            matched_via=rule.symbol_id,
+                            matched_via=rule.symbol_id or file_path,
                             signal_type="pinned",
                             confidence=1.0,
                             message=rule.rule,
@@ -205,7 +187,7 @@ def check_repository(
 
     for scar in rank_scars(details, half_life_days=half_life_days):
         inv = scar.detail.invariant
-        if inv.symbol_id and inv.symbol_id not in matching_symbols[inv.file_path]:
+        if not touched_by_file[inv.file_path].is_covered_by(inv.symbol_id):
             continue
         warnings.append(
             CheckWarning(

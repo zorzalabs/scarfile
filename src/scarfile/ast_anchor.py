@@ -253,14 +253,3 @@ def map_diff_to_symbols(
     if not ranges:
         return []
     return map_line_ranges_to_symbols(symbols, ranges, source=source)
-
-
-def ancestor_symbol_ids(symbol_id: str) -> list[str]:
-    """Return enclosing ancestor symbol IDs for a canonical `<file>::<A.B.c>` symbol_id."""
-    if "::" not in symbol_id:
-        return []
-    file_part, qualname = symbol_id.split("::", 1)
-    parts = qualname.split(".")
-    if len(parts) <= 1:
-        return []
-    return [f"{file_part}::{'.'.join(parts[:i])}" for i in range(1, len(parts))]

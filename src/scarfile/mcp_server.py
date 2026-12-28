@@ -15,7 +15,6 @@ from mcp.types import ToolAnnotations
 
 from scarfile.ast_anchor import (
     DiffHunkRange,
-    ancestor_symbol_ids,
     extract_symbols,
     map_line_ranges_to_symbols,
     parse_diff_hunks,
@@ -36,6 +35,7 @@ from scarfile.store import (
     normalize_repo_path,
     symbol_matches,
 )
+from scarfile.symbol_names import TouchedSymbols, ancestor_symbol_ids
 
 logger = logging.getLogger("scarfile.mcp_server")
 
@@ -406,8 +406,7 @@ def check_diff_risk(
     modified_files: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
     details: list[InvariantDetail] = []
-    # Symbols whose scars apply to this diff, for each file.
-    matching_symbols: dict[str, set[str]] = {}
+    touched_by_file: dict[str, TouchedSymbols] = {}
     auto_hint = ctx.auto_hint
 
     store: ScarStore | None = None
@@ -440,13 +439,11 @@ def check_diff_risk(
                 }
             )
 
-            match_symbol_set: set[str] = set(touched_symbol_ids)
-            for sym_id in touched_symbol_ids:
-                match_symbol_set.update(ancestor_symbol_ids(sym_id))
-            matching_symbols[file_path] = match_symbol_set
+            touched = TouchedSymbols(touched_symbol_ids)
+            touched_by_file[file_path] = touched
 
             for rule in rules_by_file.get(file_path, []):
-                if not rule.symbol_id or rule.symbol_id in match_symbol_set:
+                if touched.is_covered_by(rule.symbol_id):
                     warnings.append(
                         {
                             "kind": "pinned_rule",
@@ -474,7 +471,7 @@ def check_diff_risk(
 
     for scar in rank_scars(details):
         inv = scar.detail.invariant
-        if inv.symbol_id and inv.symbol_id not in matching_symbols[inv.file_path]:
+        if not touched_by_file[inv.file_path].is_covered_by(inv.symbol_id):
             continue
         warnings.append(
             {
