@@ -168,6 +168,20 @@ class Gson {
     ]
 
 
+def test_long_parameter_lists_are_cut() -> None:
+    source = """\
+class Gson {
+    Gson(int a, int b, int c, int d, int e) {}
+    Gson(int a, int b, int c, int d, int e, int f) {}
+}
+"""
+    assert list(spans(source, "Gson.java")) == [
+        "Gson",
+        "Gson.Gson(int,int,int,int,int)",
+        "Gson.Gson(int,int,int,+3)",
+    ]
+
+
 def test_a_name_used_once_stays_short_when_its_parameters_change() -> None:
     before = spans("class A { void run(int a) {} }", "A.java")
     after = spans("class A { void run(int a, long b) {} }", "A.java")

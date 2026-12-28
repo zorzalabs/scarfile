@@ -19,6 +19,9 @@ _KINDS: dict[str, str] = {
     "compact_constructor_declaration": "constructor",
     "annotation_type_element_declaration": "method",
 }
+# Longer parameter lists are cut, because nobody can read a name with twenty types in it.
+_MAX_TYPES = 5
+_TYPES_KEPT = 3
 _TYPE_ARGUMENTS_RE = re.compile(r"<[^<>]*>")
 
 
@@ -35,7 +38,10 @@ def _short_type(node: Node | None) -> str:
 
 
 def _parameter_types(node: Node) -> str | None:
-    """Return what tells overloads apart, e.g. `Object,Type`, or None if there is no parameter list."""
+    """Return what tells overloads apart, e.g. `Object,Type`, or None if there is no parameter list.
+
+    A long list keeps its first types and the number of the others: `Excluder,Map,List,+18`.
+    """
     parameters = node.child_by_field_name("parameters")
     if parameters is None or node.type not in ("method_declaration", "constructor_declaration"):
         return None
@@ -51,6 +57,8 @@ def _parameter_types(node: Node) -> str | None:
                 if child.type not in ("modifiers", "variable_declarator")
             )
             types.append(_short_type(next(written, None)) + "[]")
+    if len(types) > _MAX_TYPES:
+        types = [*types[:_TYPES_KEPT], f"+{len(types) - _TYPES_KEPT}"]
     return ",".join(types)
 
 
