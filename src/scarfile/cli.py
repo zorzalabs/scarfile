@@ -46,6 +46,7 @@ from scarfile.git_miner import (
     MineResult,
     count_commits_since,
     get_staged_renames,
+    is_shallow,
     list_tracked_files,
     mine_repository,
     resolve_repo_root,
@@ -225,6 +226,19 @@ def _print_orphaned_rules(orphaned: Iterable[PinnedRule]) -> None:
             ),
             soft_wrap=True,
         )
+
+
+def _print_shallow_clone(repo_root: Path) -> None:
+    """Say so if a scan can't see most of the history."""
+    if not is_shallow(repo_root):
+        return
+    err_console.print(
+        Text.assemble(
+            ("Partial history:", "bold yellow"),
+            " this is a shallow clone, so older scars are missing. Run `git fetch --unshallow` and "
+            "scan again, or set `fetch-depth: 0` for actions/checkout.",
+        )
+    )
 
 
 def _print_how_to_review(warnings: Iterable[CheckWarning], *, staged: bool) -> None:
@@ -539,6 +553,7 @@ def scan(
         _print_error(exc)
         raise typer.Exit(code=1) from exc
     result, db_path, stats = built.result, built.db_path, built.stats
+    _print_shallow_clone(result.repo_root)
 
     anchored_count = sum(1 for inv in result.invariants if inv.symbol_id)
     rows: dict[str, object] = {
@@ -947,6 +962,7 @@ def _scan_if_missing(repo: Path, db: Path | None) -> None:
     err_console.print(
         f"Found {built.stats.invariant_count} scars in {built.stats.commit_count} commits."
     )
+    _print_shallow_clone(built.result.repo_root)
 
 
 def _print_check_notes(result: CheckResult) -> None:
