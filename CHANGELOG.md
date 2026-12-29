@@ -13,10 +13,20 @@ Check these before you upgrade, especially if a script or CI job runs scarfile.
 - `explain`, `check`, `scan` and the MCP tools show the most important scar first, not the one with the clearest commit message. The order depends on how serious and recent a scar is, and on how often the same place broke. Tests, docs, CI files, `pom.xml`, Gradle files and very large commits count less.
 - In Go, Rust and Java files, and in files with syntax errors, scars belong to a function or type. `check` only warns when you change that one, not for every change in the file.
 - Symbol names can have parentheses, such as `Gson.toJson(Object,Type)`, if a Java or Rust file uses the same name more than once. The name without them still works everywhere.
+- `check` can warn where it was silent before: pinned rules and scars now stay with a file that was renamed, before or in the same change. Rules from `explain` and the MCP tools have the new path too.
+- `check` prints more around its table: how to mark a scar as reviewed, and on stderr, pinned rules whose file or symbol is gone. The exit codes stay the same. If you read the output in a script, use the new `--format json`.
 - An index from an older version has to be rebuilt with `scarfile scan`. `check`, `explain` and the MCP server say so.
 
 ### New and fixed
 
+- `scarfile ack` marks a scar as reviewed, with a reason. It stops blocking until that function or file changes again. Reviews are in `.scarfile/reviews.json`, so commit that file.
+- `scarfile unpin` removes a pinned rule.
+- `check --base` checks the commits of a branch. Fixes made on the branch itself don't count as scars.
+- `check --format github` shows warnings on the changed lines of a pull request, and `--format json` is for scripts.
+- `check --scan-if-missing` builds the index if there is none, so the pre-commit hook works in a fresh clone.
+- `check --min-severity` sets how serious a scar has to be to fail `--strict`. Pinned rules always do.
+- `scan` warns about shallow clones, where most of the history is missing.
+- A `rules.json` that is broken or has a merge conflict gives a clear error instead of a traceback.
 - `explain` says how risky a change is, how often the place broke and when last. `--all` and `--limit` show more or less.
 - `explain <commit>` shows what a commit fixed and where. `--diff` prints what it changed in the function.
 - `explain` with a symbol also lists the rules for its class and for the whole file, like `check`.
