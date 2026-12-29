@@ -204,9 +204,12 @@ To block only for serious scars, use `args: [--scan-if-missing, --min-severity, 
 
 | Code | Meaning |
 |---|---|
-| 0 | No warnings |
+| 0 | Nothing blocks: no warnings, or only reviewed scars and ones below `--min-severity` |
 | 1 | The change touches a scar or a pinned rule, or `check` couldn't run |
+| 2 | Wrong arguments |
 | 3 | There is no index and no pinned rule matched, so run `scarfile scan` |
+
+Without `--strict`, warnings and a missing index exit with 0.
 
 ## MCP Setup
 

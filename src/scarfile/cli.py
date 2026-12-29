@@ -1059,7 +1059,11 @@ def _print_check(result: CheckResult, *, strict: bool, min_severity: Severity) -
     _print_how_to_review(blocking if strict else result.warnings, staged=result.staged)
 
 
-@app.command()
+@app.command(
+    epilog="Exit codes with --strict: 0 if nothing blocks, 1 if a scar or pinned rule does or the "
+    "check can't run, 2 for wrong arguments, 3 if there is no index. Without --strict, warnings and "
+    "a missing index exit with 0."
+)
 def check(
     staged: Annotated[
         bool,
