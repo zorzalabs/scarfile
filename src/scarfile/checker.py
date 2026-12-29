@@ -23,7 +23,12 @@ from scarfile.git_miner import (
     resolve_repo_root,
 )
 from scarfile.pinned_rules import follow_renames, moved_symbol_id
-from scarfile.ranking import DEFAULT_HALF_LIFE_DAYS, rank_scars
+from scarfile.ranking import (
+    DEFAULT_HALF_LIFE_DAYS,
+    SEVERITY_RANK,
+    rank_scars,
+    severity_of,
+)
 from scarfile.reviews import DEFAULT_REVIEWS_RELATIVE_PATH, ReviewStore, fingerprint
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
@@ -61,6 +66,11 @@ class CheckWarning:
     authored_at: str = ""
     rule_id: str = ""
 
+    @property
+    def severity(self) -> str:
+        """Return "critical" for pinned rules, or how serious the scar is."""
+        return severity_of(self.signal_type)
+
 
 @dataclass(frozen=True)
 class CheckResult:
@@ -84,6 +94,11 @@ class CheckResult:
     def has_warnings(self) -> bool:
         """Return True if at least one pinned rule or invariant warning matched."""
         return bool(self.warnings)
+
+    def blocking(self, min_severity: str = "low") -> tuple[CheckWarning, ...]:
+        """Return the warnings that are at least this serious."""
+        lowest = SEVERITY_RANK[min_severity]
+        return tuple(item for item in self.warnings if SEVERITY_RANK[item.severity] >= lowest)
 
 
 def read_current_source(repo_root: Path, file_path: str, *, staged: bool = False) -> str | None:

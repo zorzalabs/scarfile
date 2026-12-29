@@ -24,7 +24,12 @@ from rich.text import Text
 from typer.core import TyperGroup
 
 from scarfile.ast_anchor import extract_symbols, map_diff_to_symbols
-from scarfile.checker import CheckWarning, check_repository, read_current_source
+from scarfile.checker import (
+    CheckResult,
+    CheckWarning,
+    check_repository,
+    read_current_source,
+)
 from scarfile.explain import (
     build_commit_report,
     build_report,
@@ -118,6 +123,15 @@ class OutputFormat(StrEnum):
 
     TEXT = "text"
     JSON = "json"
+
+
+class Severity(StrEnum):
+    """How serious a warning is. Only pinned rules are critical."""
+
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    CRITICAL = "critical"
 
 
 def _version_callback(value: bool) -> bool:
@@ -867,6 +881,98 @@ def ack(
     )
 
 
+def _print_check_notes(result: CheckResult) -> None:
+    """Say what keeps the check from being complete."""
+    if not result.db_exists:
+        err_console.print(
+            Text.assemble(
+                ("No index found:", "bold yellow"),
+                f" {result.db_path}\n",
+                "Only pinned rules were checked. Run ",
+                ("scarfile scan", "bold"),
+                " to check against git history too.",
+            )
+        )
+
+    if result.db_outdated:
+        _print_outdated_index()
+    _print_orphaned_rules(result.orphaned_rules)
+
+
+def _print_check(result: CheckResult, *, strict: bool, min_severity: Severity) -> None:
+    """Print the warnings as a table."""
+    blocking = result.blocking(min_severity)
+    if result.reviewed:
+        console.print(f"[dim]{len(result.reviewed)} reviewed scar(s) not shown.[/dim]")
+
+    scope_label = "staged diff" if result.staged else "working-tree diff"
+    if result.base is not None:
+        scope_label = f"branch diff against {result.base}"
+    if not result.targets:
+        console.print(Text(f"No modified files in {scope_label}.", style="green"))
+        return
+
+    if not result.has_warnings:
+        outcome = (
+            "[green]No scar warnings found[/green]"
+            if result.db_exists
+            else "No pinned rules matched"
+        )
+        console.print(f"{outcome} across {len(result.targets)} modified file(s).")
+        return
+
+    pinned_count = sum(1 for w in result.warnings if w.kind == "pinned_rule")
+    inv_count = len(result.warnings) - pinned_count
+
+    facts = _facts(
+        {
+            "Repository": result.repo_root,
+            "Scope": f"{scope_label} ({len(result.targets)} modified file(s))",
+            "Warnings": (
+                f"{len(result.warnings)} total "
+                f"({pinned_count} pinned rule(s), {inv_count} mined invariant(s))"
+            ),
+        }
+    )
+    console.print(
+        Panel(
+            facts,
+            title="scarfile check",
+            border_style="red" if strict and blocking else "yellow",
+        )
+    )
+
+    table = Table(
+        title="Matched Scars & Pinned Rules",
+        show_header=True,
+        header_style="bold",
+        show_lines=True,
+    )
+    table.add_column("Source", no_wrap=True)
+    table.add_column("Conf.", justify="right", no_wrap=True)
+    table.add_column("Target", style="magenta", overflow="fold")
+    table.add_column("Ref", style="dim", no_wrap=True)
+    table.add_column("Warning")
+
+    for warning in result.warnings:
+        target_label = warning.symbol_id or warning.file_path
+        ref = warning.rule_id if warning.kind == "pinned_rule" else warning.commit_hash[:8]
+        table.add_row(
+            _format_signal(warning.signal_type),
+            f"{warning.confidence:.0%}",
+            Text(target_label),
+            Text(ref or "-"),
+            Text(warning.message),
+        )
+
+    console.print(table)
+
+    if strict and not blocking:
+        console.print(f"None of them is {min_severity} or higher, so the check passes.")
+        return
+    _print_how_to_review(blocking if strict else result.warnings, staged=result.staged)
+
+
 @app.command()
 def check(
     staged: Annotated[
@@ -896,6 +1002,14 @@ def check(
             help="Exit with 1 when warnings are found, or with 3 when there is no index.",
         ),
     ] = False,
+    min_severity: Annotated[
+        Severity,
+        typer.Option(
+            "--min-severity",
+            help="With --strict, only fail for warnings that are at least this serious. "
+            "All of them are still shown. Pinned rules are critical.",
+        ),
+    ] = Severity.LOW,
     db: Annotated[
         Path | None,
         typer.Option(
@@ -917,94 +1031,13 @@ def check(
         _print_error(exc)
         raise typer.Exit(code=1) from exc
 
-    if not result.db_exists:
-        err_console.print(
-            Text.assemble(
-                ("No index found:", "bold yellow"),
-                f" {result.db_path}\n",
-                "Only pinned rules were checked. Run ",
-                ("scarfile scan", "bold"),
-                " to check against git history too.",
-            )
-        )
+    _print_check_notes(result)
+    _print_check(result, strict=strict, min_severity=min_severity)
 
-    if result.db_outdated:
-        _print_outdated_index()
-    _print_orphaned_rules(result.orphaned_rules)
-
-    if result.reviewed:
-        console.print(f"[dim]{len(result.reviewed)} reviewed scar(s) not shown.[/dim]")
-
-    scope_label = "staged diff" if staged else "working-tree diff"
-    if base is not None:
-        scope_label = f"branch diff against {base}"
-    if not result.targets:
-        console.print(Text(f"No modified files in {scope_label}.", style="green"))
-        if strict and not result.db_exists:
-            raise typer.Exit(code=EXIT_NO_INDEX)
-        return
-
-    if not result.has_warnings:
-        outcome = (
-            "[green]No scar warnings found[/green]"
-            if result.db_exists
-            else "No pinned rules matched"
-        )
-        console.print(f"{outcome} across {len(result.targets)} modified file(s).")
-        if strict and not result.db_exists:
-            raise typer.Exit(code=EXIT_NO_INDEX)
-        return
-
-    pinned_count = sum(1 for w in result.warnings if w.kind == "pinned_rule")
-    inv_count = len(result.warnings) - pinned_count
-
-    facts = _facts(
-        {
-            "Repository": result.repo_root,
-            "Scope": f"{scope_label} ({len(result.targets)} modified file(s))",
-            "Warnings": (
-                f"{len(result.warnings)} total "
-                f"({pinned_count} pinned rule(s), {inv_count} mined invariant(s))"
-            ),
-        }
-    )
-    console.print(
-        Panel(
-            facts,
-            title="scarfile check",
-            border_style="red" if strict else "yellow",
-        )
-    )
-
-    table = Table(
-        title="Matched Scars & Pinned Rules",
-        show_header=True,
-        header_style="bold",
-        show_lines=True,
-    )
-    table.add_column("Source", no_wrap=True)
-    table.add_column("Conf.", justify="right", no_wrap=True)
-    table.add_column("Target", style="magenta", overflow="fold")
-    table.add_column("Ref", style="dim", no_wrap=True)
-    table.add_column("Warning")
-
-    for warning in result.warnings:
-        target_label = warning.symbol_id or warning.file_path
-        ref = warning.rule_id if warning.kind == "pinned_rule" else warning.commit_hash[:8]
-        table.add_row(
-            _format_signal(warning.signal_type),
-            f"{warning.confidence:.0%}",
-            Text(target_label),
-            Text(ref or "-"),
-            Text(warning.message),
-        )
-
-    console.print(table)
-
-    _print_how_to_review(result.warnings, staged=staged)
-
-    if strict:
+    if strict and result.blocking(min_severity):
         raise typer.Exit(code=EXIT_WARNINGS_FOUND)
+    if strict and not result.db_exists:
+        raise typer.Exit(code=EXIT_NO_INDEX)
 
 
 _COMMIT_RE = re.compile(r"[0-9a-f]{7,40}", re.IGNORECASE)
