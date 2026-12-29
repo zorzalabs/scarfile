@@ -72,3 +72,17 @@ jobs:
           code=0
           scarfile check --strict || code=$?
           test "$code" -eq 1
+
+  # Show scars and pinned rules on the changed lines of a pull request. Never fails for a warning.
+  annotate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - run: uv run --locked scarfile check --scan-if-missing --base "origin/$GITHUB_BASE_REF" --format github
