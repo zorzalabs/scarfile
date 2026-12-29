@@ -164,6 +164,19 @@ Someone once dropped a lock from `refresh_session`, and the commit had to be rev
 
 `pinned` rows are rules you wrote with `scarfile pin`. The others come from git history, and `Ref` is the commit to look at. To try it yourself, run [`scripts/make_demo_repo.sh`](https://github.com/zorzalabs/scarfile/blob/main/scripts/make_demo_repo.sh), which builds this example repository in `/tmp/scarfile-demo`, or in the directory you pass to it.
 
+### When a change is safe
+
+On `main`, coming in 0.2.0: a scar you have looked at doesn't have to block the commit. Mark it as reviewed and say why:
+
+```bash
+scarfile ack 0aaf232b auth/session.py::refresh_session --staged --reason "Only the error text changed"
+git add .scarfile/reviews.json
+```
+
+`check` prints this command for you. A review counts for this version of the function only. When someone changes it again, the warning is back. Pinned rules always apply, until you change or `unpin` them.
+
+If a rule's function or file was renamed or deleted, `check` says so. Rules follow a renamed file on their own.
+
 ## Pre-commit
 
 Add `scarfile-check` to `.pre-commit-config.yaml` to block commits that touch fragile symbols without review:
@@ -264,6 +277,7 @@ A file with syntax errors keeps the functions that are still clear, so `check` w
   .scarfile/*.db-*
   ```
 - `.scarfile/ignore` — optional patterns for files to leave out of scans. Commit this file to git.
+- `.scarfile/reviews.json` — scars marked as reviewed with `scarfile ack`, and why. Commit this file to git.
 - `.scarfile/rules.json` — human-authored rules created by `scarfile pin`. Commit this file to git so your team and coding agents share the same pinned invariants.
 
 ## Contributing
