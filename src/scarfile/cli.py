@@ -24,7 +24,7 @@ from rich.text import Text
 from typer.core import TyperGroup
 
 from scarfile.ast_anchor import extract_symbols, map_diff_to_symbols
-from scarfile.check_report import check_to_dict
+from scarfile.check_report import check_to_dict, github_annotations
 from scarfile.checker import (
     CheckResult,
     CheckWarning,
@@ -124,6 +124,14 @@ class OutputFormat(StrEnum):
 
     TEXT = "text"
     JSON = "json"
+
+
+class CheckFormat(StrEnum):
+    """How `check` prints its result."""
+
+    TEXT = "text"
+    JSON = "json"
+    GITHUB = "github"
 
 
 class Severity(StrEnum):
@@ -1025,9 +1033,13 @@ def check(
         ),
     ] = None,
     output_format: Annotated[
-        OutputFormat,
-        typer.Option("--format", "-f", help="Print text for people, or JSON for scripts."),
-    ] = OutputFormat.TEXT,
+        CheckFormat,
+        typer.Option(
+            "--format",
+            "-f",
+            help="Print text for people, JSON for scripts, or annotations for GitHub Actions.",
+        ),
+    ] = CheckFormat.TEXT,
     half_life: HalfLifeOption = DEFAULT_HALF_LIFE_DAYS,
 ) -> None:
     """Check current git diff against mined invariants and pinned rules."""
@@ -1042,8 +1054,15 @@ def check(
         raise typer.Exit(code=1) from exc
 
     _print_check_notes(result)
-    if output_format is OutputFormat.JSON:
+    if output_format is CheckFormat.JSON:
         _print_json(check_to_dict(result))
+    elif output_format is CheckFormat.GITHUB:
+        for line in github_annotations(result, result.blocking(min_severity) if strict else ()):
+            typer.echo(line)
+        typer.echo(
+            f"scarfile: {len(result.warnings)} warning(s), {len(result.reviewed)} reviewed, "
+            f"in {len(result.targets)} modified file(s)."
+        )
     else:
         _print_check(result, strict=strict, min_severity=min_severity)
 

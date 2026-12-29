@@ -99,10 +99,49 @@ def test_json_of_a_branch_names_its_base(repo: Path) -> None:
     assert (data["compared"], data["base"]) == ("branch", "main")
 
 
-@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("output_format", ["text", "json", "github"])
 def test_the_format_does_not_change_the_exit_code(repo: Path, output_format: str) -> None:
     assert _check(repo, "--strict", "--format", output_format).exit_code == 1
     git(repo, "reset", "-q", "--hard")
     assert _check(repo, "--strict", "--format", output_format).exit_code == 0
     no_index = ["--db", str(repo / "missing.db")]
     assert _check(repo, "--strict", "--format", output_format, *no_index).exit_code == 3
+
+
+def test_github_gets_one_annotation_for_each_place(repo: Path) -> None:
+    commit = git(repo, "rev-parse", "--short=8", "HEAD")
+
+    result = _check(repo, "--format", "github")
+
+    place, orphan, summary = result.stdout.splitlines()
+    properties, message = place.removeprefix("::warning ").split("::", 1)
+    assert properties == (
+        "file=app.py,line=2,endLine=2,title=load broke before and has a pinned rule"
+    )
+    rule, scar = message.split("%0A", 1)[0], message.rsplit("%0A", 1)[1]
+    assert rule == "Rule: Keep it: small,"
+    assert scar.startswith(f"{commit} (bugfix, ")
+    assert "100%25 wrong, [str]" in scar
+    assert orphan.startswith("::notice file=.scarfile/rules.json,title=")
+    assert summary == "scarfile: 2 warning(s), 0 reviewed, in 1 modified file(s)."
+
+
+def test_github_shows_errors_only_for_what_fails(repo: Path) -> None:
+    RuleStore(repo / DEFAULT_RULES_RELATIVE_PATH).remove_rule("r1")
+
+    assert "::warning file=app.py" in _check(repo, "--format", "github").stdout
+    assert "::error file=app.py" in _check(repo, "--format", "github", "--strict").stdout
+    relaxed = _check(repo, "--format", "github", "--strict", "--min-severity", "high")
+    assert "::warning file=app.py" in relaxed.stdout
+
+
+def test_github_escapes_file_names(repo: Path) -> None:
+    git(repo, "mv", "app.py", "a,b.py")
+
+    assert "file=a%2Cb.py,line=2" in _check(repo, "--format", "github").stdout
+
+
+def test_github_says_that_there_is_no_index(repo: Path) -> None:
+    result = _check(repo, "--format", "github", "--db", str(repo / "missing.db"))
+
+    assert "::warning title=scarfile has no index::" in result.stdout
