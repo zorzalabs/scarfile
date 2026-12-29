@@ -578,6 +578,15 @@ def get_working_tree_diff(repo_root: Path, *, staged: bool = False) -> str:
     return result.stdout
 
 
+def get_staged_renames(repo_root: Path) -> dict[str, str]:
+    """Return the new path of every file renamed in the staged changes, with its old path."""
+    return {
+        file_diff.path: file_diff.old_path
+        for file_diff in split_files(get_working_tree_diff(repo_root, staged=True))
+        if file_diff.old_path
+    }
+
+
 def _parse_name_status_z(
     raw_files_section: str,
     rename_map: dict[str, str],

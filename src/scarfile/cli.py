@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import shlex
 import sys
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
@@ -23,7 +24,7 @@ from rich.text import Text
 from typer.core import TyperGroup
 
 from scarfile.ast_anchor import extract_symbols, map_diff_to_symbols
-from scarfile.checker import check_repository, read_current_source
+from scarfile.checker import CheckWarning, check_repository, read_current_source
 from scarfile.explain import (
     build_commit_report,
     build_report,
@@ -36,18 +37,25 @@ from scarfile.explain_view import SIGNAL_STYLES, render_commit, render_report
 from scarfile.git_miner import (
     GitMinerError,
     count_commits_since,
+    get_staged_renames,
     list_tracked_files,
     mine_repository,
     resolve_repo_root,
 )
 from scarfile.ignore import IgnoreRules
-from scarfile.pinned_rules import follow_renames
+from scarfile.pinned_rules import follow_renames, moved_symbol_id
 from scarfile.ranking import (
     DEFAULT_HALF_LIFE_DAYS,
     FragileSpot,
     RankedScar,
     is_since,
     rank_spots,
+)
+from scarfile.reviews import (
+    DEFAULT_REVIEWS_RELATIVE_PATH,
+    Review,
+    ReviewStore,
+    fingerprint,
 )
 from scarfile.scar_diff import scar_diff
 from scarfile.store import (
@@ -60,6 +68,7 @@ from scarfile.store import (
     PinnedRule,
     RuleStore,
     ScarStore,
+    canonicalize_symbol_id,
     is_index_outdated,
     normalize_repo_path,
     symbol_matches,
@@ -184,6 +193,22 @@ def _print_orphaned_rules(orphaned: Iterable[PinnedRule]) -> None:
             ),
             soft_wrap=True,
         )
+
+
+def _print_how_to_review(warnings: Iterable[CheckWarning], *, staged: bool) -> None:
+    """Show the command that lets the first place with scars pass."""
+    scars = [warning for warning in warnings if warning.kind == "invariant"]
+    if not scars:
+        return
+    first = scars[0]
+    refs = dict.fromkeys(
+        scar.commit_hash[:8]
+        for scar in scars
+        if (scar.file_path, scar.symbol_id) == (first.file_path, first.symbol_id)
+    )
+    target = shlex.quote(first.symbol_id or first.file_path)
+    command = f'scarfile ack {" ".join(refs)} {target} --reason "..."' + (" --staged" if staged else "")
+    console.print(Text(f"If the change is safe, mark it as reviewed:\n  {command}"), soft_wrap=True)
 
 
 def _print_index_age(repo_root: Path, db_path: Path) -> None:
@@ -707,6 +732,141 @@ def unpin(
     console.print(Panel(facts, title="scarfile unpin", border_style="cyan"))
 
 
+def _scars_to_review(
+    store: ScarStore, commit_name: str, file_path: str, symbol: str | None
+) -> list[InvariantDetail]:
+    """Return the scars one commit left at a place, or stop and say where it did leave some."""
+    commits = store.find_commits(commit_name) if _COMMIT_RE.fullmatch(commit_name) else []
+    if len(commits) != 1:
+        _print_error(
+            f"{commit_name} fits {len(commits)} commits. Use more characters of the hash."
+            if commits
+            else f"There is no scanned commit called {commit_name}."
+        )
+        raise typer.Exit(code=1)
+    scars = [
+        detail
+        for detail in store.get_all_invariants()
+        if detail.invariant.commit_hash == commits[0].commit_hash
+    ]
+    in_file = [scar for scar in scars if scar.invariant.file_path == file_path]
+    wanted = canonicalize_symbol_id(file_path, symbol) if symbol else ""
+    exact = [scar for scar in in_file if scar.invariant.symbol_id == wanted]
+    if exact:
+        return exact
+    similar = [
+        scar for scar in in_file if symbol and symbol_matches(scar.invariant.symbol_id, file_path, symbol)
+    ]
+    if len({scar.invariant.symbol_id for scar in similar}) == 1:
+        return similar
+    places = sorted(
+        {scar.invariant.symbol_id or scar.invariant.file_path for scar in similar or in_file or scars}
+    )
+    message = f"Commit {commit_name} left no scar on {wanted or file_path}."
+    if similar:
+        message = f"{symbol} fits several scars of commit {commit_name}."
+    if places:
+        more = f" and {len(places) - 5} more" if len(places) > 5 else ""
+        message += f" It left some on {', '.join(places[:5])}{more}."
+    _print_error(message)
+    raise typer.Exit(code=1)
+
+
+@app.command()
+def ack(
+    commits: Annotated[
+        list[str],
+        typer.Argument(metavar="COMMIT...", help="Commits to review, from the Ref column of `check`."),
+    ],
+    target: Annotated[
+        str,
+        typer.Argument(help="Where they left a scar: `<file>` or `<file>::<symbol>`."),
+    ],
+    reason: Annotated[
+        str,
+        typer.Option("--reason", "-m", help="Why the change is safe. Your team sees it in git."),
+    ],
+    staged: Annotated[
+        bool,
+        typer.Option("--staged", help="Review the staged version instead of the file on disk."),
+    ] = False,
+    repo: Annotated[
+        Path,
+        typer.Option("--repo", "-r", help="Path to the git repository."),
+    ] = Path("."),
+    db: Annotated[
+        Path | None,
+        typer.Option(
+            "--db",
+            "-d",
+            help="SQLite database path (defaults to <repo>/.scarfile/scarfile.db).",
+        ),
+    ] = None,
+) -> None:
+    """Mark scars as reviewed, so `check` lets the change pass until the code changes again."""
+    try:
+        repo_root = resolve_repo_root(repo)
+        renamed = get_staged_renames(repo_root)
+    except GitMinerError as exc:
+        _print_error(exc)
+        raise typer.Exit(code=1) from exc
+
+    cleaned_reason = reason.strip()
+    if not cleaned_reason:
+        _print_error("The reason must not be empty.")
+        raise typer.Exit(code=1)
+    db_path = db.expanduser().resolve() if db is not None else repo_root / DEFAULT_DB_RELATIVE_PATH
+    if not db_path.exists():
+        _print_missing_index(db_path)
+        raise typer.Exit(code=1)
+
+    raw_file, _, symbol = target.partition("::")
+    file_path = _resolve_target_file(raw_file, repo_root)
+    source = read_current_source(repo_root, file_path, staged=staged)
+    if source is None:
+        _print_error(f"Can't read {file_path}, so there is no code to review.")
+        raise typer.Exit(code=1)
+
+    # The index doesn't know about a rename that isn't committed yet.
+    indexed_path = renamed.get(file_path, file_path)
+    with ScarStore(db_path) as store:
+        scars = [
+            scar
+            for name in dict.fromkeys(commits)
+            for scar in _scars_to_review(store, name, indexed_path, symbol.strip() or None)
+        ]
+    reviews = [
+        Review(
+            commit_hash=scar.invariant.commit_hash,
+            file_path=file_path,
+            symbol_id=symbol_id,
+            fingerprint=fingerprint(source, file_path, symbol_id),
+            reason=cleaned_reason,
+            created_at=datetime.now(UTC).isoformat(),
+        )
+        for scar in scars
+        for symbol_id in [moved_symbol_id(scar.invariant.symbol_id, file_path)]
+    ]
+    reviews_path = repo_root / DEFAULT_REVIEWS_RELATIVE_PATH
+    ReviewStore(reviews_path).add(reviews)
+
+    subjects = {scar.invariant.commit_hash: scar.commit_subject for scar in scars}
+    facts = _facts(
+        {
+            "Reviewed": "\n".join(f"{name[:8]} {subject}" for name, subject in subjects.items()),
+            "Target": reviews[0].symbol_id or file_path,
+            "Reason": cleaned_reason,
+            "File": reviews_path,
+        }
+    )
+    console.print(Panel(facts, title="scarfile ack", border_style="cyan"))
+    console.print(
+        "This counts until the code changes again. Commit it together with your change: "
+        f"git add {DEFAULT_REVIEWS_RELATIVE_PATH.as_posix()}",
+        soft_wrap=True,
+    )
+
+
 @app.command()
 def check(
     staged: Annotated[
@@ -827,6 +987,8 @@ def check(
         )
 
     console.print(table)
+
+    _print_how_to_review(result.warnings, staged=staged)
 
     if strict:
         raise typer.Exit(code=EXIT_WARNINGS_FOUND)
