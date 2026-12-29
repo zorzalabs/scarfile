@@ -9,6 +9,7 @@ import re
 import shlex
 import sys
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from importlib.metadata import PackageNotFoundError
@@ -42,6 +43,7 @@ from scarfile.explain_json import commit_to_dict, report_to_dict
 from scarfile.explain_view import SIGNAL_STYLES, render_commit, render_report
 from scarfile.git_miner import (
     GitMinerError,
+    MineResult,
     count_commits_since,
     get_staged_renames,
     list_tracked_files,
@@ -74,6 +76,7 @@ from scarfile.store import (
     PinnedRule,
     RuleStore,
     ScarStore,
+    StoreStats,
     canonicalize_symbol_id,
     is_index_outdated,
     normalize_repo_path,
@@ -172,6 +175,7 @@ console = Console()
 err_console = Console(stderr=True)
 
 TOP_SPOTS_IN_SCAN = 5
+DEFAULT_HOTSPOT_THRESHOLD = 3
 
 EXIT_WARNINGS_FOUND = 1
 EXIT_NO_INDEX = 3  # 2 is what Typer uses for wrong arguments.
@@ -397,69 +401,34 @@ def _build_spots_table(
     return table
 
 
-@app.command()
-def scan(
-    repo: Annotated[
-        Path,
-        typer.Argument(help="Path to the git repository to scan."),
-    ] = Path("."),
-    db: Annotated[
-        Path | None,
-        typer.Option(
-            "--db",
-            "-d",
-            help="SQLite database path (defaults to <repo>/.scarfile/scarfile.db).",
-        ),
-    ] = None,
-    max_commits: Annotated[
-        int | None,
-        typer.Option(
-            "--max-commits",
-            "-n",
-            min=1,
-            help="Maximum number of commits to inspect.",
-        ),
-    ] = None,
-    hotspot_threshold: Annotated[
-        int,
-        typer.Option(
-            "--hotspot-threshold",
-            min=2,
-            help="Minimum fix/regression commits on a file or symbol to flag a hotspot.",
-        ),
-    ] = 3,
-    exclude: Annotated[
-        list[str] | None,
-        typer.Option(
-            "--exclude",
-            "-x",
-            metavar="PATTERN",
-            help="Skip files matching a gitignore-style pattern, on top of .scarfile/ignore. "
-            "Can be repeated.",
-        ),
-    ] = None,
-    reset: Annotated[
-        bool,
-        typer.Option(
-            "--reset",
-            help="Clear existing database entries before writing new scan results.",
-        ),
-    ] = False,
-    half_life: HalfLifeOption = DEFAULT_HALF_LIFE_DAYS,
-) -> None:
-    """Scan a git repository and persist mined commits and AST-anchored invariants to SQLite."""
-    try:
-        result = mine_repository(
-            repo,
-            max_commits=max_commits,
-            hotspot_threshold=hotspot_threshold,
-            symbol_resolver=_resolve_diff_symbols,
-            ignore=IgnoreRules.load(resolve_repo_root(repo), exclude or ()),
-        )
-    except GitMinerError as exc:
-        _print_error(exc)
-        raise typer.Exit(code=1) from exc
+@dataclass(frozen=True)
+class _BuiltIndex:
+    """What a scan found, and what the index has now."""
 
+    result: MineResult
+    db_path: Path
+    was_outdated: bool
+    stats: StoreStats
+    scars: list[InvariantDetail]
+
+
+def _build_index(
+    repo: Path,
+    db: Path | None,
+    *,
+    max_commits: int | None = None,
+    hotspot_threshold: int = DEFAULT_HOTSPOT_THRESHOLD,
+    exclude: Iterable[str] = (),
+    reset: bool = False,
+) -> _BuiltIndex:
+    """Mine the git history and write it to the index."""
+    result = mine_repository(
+        repo,
+        max_commits=max_commits,
+        hotspot_threshold=hotspot_threshold,
+        symbol_resolver=_resolve_diff_symbols,
+        ignore=IgnoreRules.load(resolve_repo_root(repo), exclude),
+    )
     db_path = (
         db.expanduser().resolve()
         if db is not None
@@ -502,7 +471,74 @@ def scan(
         store.upsert_invariants(invariant_records)
         store.upsert_renames(result.renames)
         stats = store.get_stats()
-        all_scars = store.get_all_invariants()
+        scars = store.get_all_invariants()
+    return _BuiltIndex(result, db_path, was_outdated, stats, scars)
+
+
+@app.command()
+def scan(
+    repo: Annotated[
+        Path,
+        typer.Argument(help="Path to the git repository to scan."),
+    ] = Path("."),
+    db: Annotated[
+        Path | None,
+        typer.Option(
+            "--db",
+            "-d",
+            help="SQLite database path (defaults to <repo>/.scarfile/scarfile.db).",
+        ),
+    ] = None,
+    max_commits: Annotated[
+        int | None,
+        typer.Option(
+            "--max-commits",
+            "-n",
+            min=1,
+            help="Maximum number of commits to inspect.",
+        ),
+    ] = None,
+    hotspot_threshold: Annotated[
+        int,
+        typer.Option(
+            "--hotspot-threshold",
+            min=2,
+            help="Minimum fix/regression commits on a file or symbol to flag a hotspot.",
+        ),
+    ] = DEFAULT_HOTSPOT_THRESHOLD,
+    exclude: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--exclude",
+            "-x",
+            metavar="PATTERN",
+            help="Skip files matching a gitignore-style pattern, on top of .scarfile/ignore. "
+            "Can be repeated.",
+        ),
+    ] = None,
+    reset: Annotated[
+        bool,
+        typer.Option(
+            "--reset",
+            help="Clear existing database entries before writing new scan results.",
+        ),
+    ] = False,
+    half_life: HalfLifeOption = DEFAULT_HALF_LIFE_DAYS,
+) -> None:
+    """Scan a git repository and persist mined commits and AST-anchored invariants to SQLite."""
+    try:
+        built = _build_index(
+            repo,
+            db,
+            max_commits=max_commits,
+            hotspot_threshold=hotspot_threshold,
+            exclude=exclude or (),
+            reset=reset,
+        )
+    except GitMinerError as exc:
+        _print_error(exc)
+        raise typer.Exit(code=1) from exc
+    result, db_path, stats = built.result, built.db_path, built.stats
 
     anchored_count = sum(1 for inv in result.invariants if inv.symbol_id)
     rows: dict[str, object] = {
@@ -525,7 +561,7 @@ def scan(
             if reasons
         )
     console.print(Panel(_facts(rows), title="scarfile scan", border_style="green"))
-    if was_outdated:
+    if built.was_outdated:
         console.print("The index was made by another version of scarfile, so it was rebuilt.")
 
     if not result.commits:
@@ -540,10 +576,10 @@ def scan(
             signal_table.add_row(_format_signal(signal_type), str(count))
         console.print(signal_table)
 
-    files = rank_spots(all_scars, by_file=True, half_life_days=half_life)
+    files = rank_spots(built.scars, by_file=True, half_life_days=half_life)
     if files:
         console.print(_build_spots_table("Most Fragile Files", files[:TOP_SPOTS_IN_SCAN]))
-    places = rank_spots(all_scars, half_life_days=half_life)
+    places = rank_spots(built.scars, half_life_days=half_life)
     symbols = [spot for spot in places if spot.symbol_id]
     if symbols:
         console.print(_build_spots_table("Most Fragile Symbols", symbols[:TOP_SPOTS_IN_SCAN]))
