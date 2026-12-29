@@ -6,7 +6,7 @@ import json
 import re
 import sqlite3
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -518,6 +518,10 @@ class ScarStore:
             "SELECT new_path FROM renames WHERE old_path = ?", (normalize_repo_path(file_path),)
         ).fetchone()
         return row["new_path"] if row else normalize_repo_path(file_path)
+
+    def find_moved_file(self, file_path: str, exists: Callable[[str], bool]) -> str:
+        """Return where a file is now if it's gone and was renamed, or the same path."""
+        return file_path if exists(file_path) else self.get_current_path(file_path)
 
     def get_old_paths(self, file_path: str) -> list[str]:
         """Return the paths a file had before it was renamed."""

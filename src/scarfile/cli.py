@@ -41,6 +41,7 @@ from scarfile.git_miner import (
     resolve_repo_root,
 )
 from scarfile.ignore import IgnoreRules
+from scarfile.pinned_rules import follow_renames
 from scarfile.ranking import (
     DEFAULT_HALF_LIFE_DAYS,
     FragileSpot,
@@ -982,10 +983,17 @@ def explain(
     target_file = _resolve_target_file(raw_file, repo_root)
     display_target = f"{target_file}::{symbol_filter}" if symbol_filter else target_file
 
+    all_rules = RuleStore(rules_path).load() if rules_path is not None and has_rules_file else []
     details: list[InvariantDetail] = []
     shown_ids: set[int | None] | None = None
     if db_path.exists():
         with ScarStore(db_path) as store:
+            if repo_root is not None:
+                root = repo_root
+                all_rules = follow_renames(
+                    all_rules,
+                    lambda path: store.find_moved_file(path, lambda name: (root / name).exists()),
+                )
             current_file = store.get_current_path(target_file)
             if current_file != target_file and not store.get_invariants_for_file(target_file):
                 err_console.print(Text(f"{target_file} is now {current_file}."))
@@ -1003,10 +1011,9 @@ def explain(
                 shown_ids &= {detail.invariant.id for detail in found}
 
     pinned_rules = []
-    if has_rules_file and rules_path is not None and (signal is None or signal == "pinned"):
-        pinned_rules = rules_that_apply(
-            RuleStore(rules_path).get_rules_for_file(target_file), target_file, symbol_filter
-        )
+    if signal is None or signal == "pinned":
+        file_rules = [rule for rule in all_rules if rule.file_path == target_file]
+        pinned_rules = rules_that_apply(file_rules, target_file, symbol_filter)
         if query:
             q_lower = query.lower()
             pinned_rules = [

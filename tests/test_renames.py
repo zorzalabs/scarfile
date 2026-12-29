@@ -8,8 +8,10 @@ import pytest
 from git_helpers import commit_file, git, init_repo
 from typer.testing import CliRunner, Result
 
+from scarfile.checker import check_repository
 from scarfile.cli import app
 from scarfile.git_miner import mine_repository
+from scarfile.mcp_server import check_symbol_invariants
 from scarfile.store import DEFAULT_DB_RELATIVE_PATH, ScarStore
 
 SOURCE = "def load(name):\n    return name\n\n\ndef save(name):\n    return name\n"
@@ -79,3 +81,44 @@ def test_a_new_file_with_an_old_name_shows_its_own_scars(repo: Path) -> None:
 
     assert "fix: wrong default" in output
     assert "fix: wrong name" not in output
+
+
+def _pin(repo: Path, target: str) -> None:
+    result = CliRunner().invoke(app, ["pin", target, "Keep the name", "--repo", str(repo)])
+    assert result.exit_code == 0, result.output
+
+
+def _edit(repo: Path, rel_path: str, old: str, new: str) -> None:
+    path = repo / rel_path
+    path.write_text(path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+
+
+@pytest.mark.parametrize("staged", [False, True])
+def test_check_applies_a_rule_pinned_before_the_rename(repo: Path, staged: bool) -> None:
+    _pin(repo, "a.py::load")
+    CliRunner().invoke(app, ["scan", str(repo)])
+    _edit(repo, "lib/c.py", "return 1", "return 2")
+    if staged:
+        git(repo, "add", "lib/c.py")
+
+    warnings = check_repository(repo, staged=staged).warnings
+
+    rules = [warning for warning in warnings if warning.kind == "pinned_rule"]
+    assert [rule.symbol_id for rule in rules] == ["lib/c.py::load"]
+
+
+def test_a_rule_does_not_move_when_its_path_exists_again(repo: Path) -> None:
+    commit_file(repo, "a.py", SOURCE, "feat: add another storage")
+    _pin(repo, "a.py::load")
+    CliRunner().invoke(app, ["scan", str(repo)])
+    _edit(repo, "lib/c.py", "return 1", "return 2")
+
+    assert all(warning.kind == "invariant" for warning in check_repository(repo).warnings)
+
+
+def test_explain_and_mcp_apply_a_rule_pinned_before_the_rename(repo: Path) -> None:
+    _pin(repo, "a.py::load")
+
+    assert "Keep the name" in _explain(repo, "lib/c.py::load").output
+    answer = check_symbol_invariants("lib/c.py", "load", repo_path=str(repo))
+    assert [rule["symbol_id"] for rule in answer["pinned_rules"]] == ["lib/c.py::load"]

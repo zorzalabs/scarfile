@@ -21,6 +21,7 @@ from scarfile.ast_anchor import (
 )
 from scarfile.diff_text import header_path, split_lines
 from scarfile.git_miner import GitMinerError, resolve_repo_root
+from scarfile.pinned_rules import follow_renames
 from scarfile.ranking import SEVERITY_RANK, rank_scars, severity_of
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
@@ -139,10 +140,21 @@ def _load_pinned_rules(ctx: _RepoContext) -> list[PinnedRule]:
     if not ctx.rules_exists or ctx.rules_path is None:
         return []
     try:
-        return RuleStore(ctx.rules_path).load()
+        rules = RuleStore(ctx.rules_path).load()
     except (BrokenFileError, OSError) as exc:
         logger.warning("Failed to read pinned rules from %s: %s", ctx.rules_path, exc)
         return []
+    if not rules or ctx.repo_root is None or ctx.db_path is None or not ctx.db_exists:
+        return rules
+    root = ctx.repo_root
+    try:
+        with ScarStore(ctx.db_path) as store:
+            return follow_renames(
+                rules, lambda path: store.find_moved_file(path, lambda name: (root / name).exists())
+            )
+    except sqlite3.Error as exc:
+        logger.warning("Failed to query scarfile DB %s: %s", ctx.db_path, exc)
+        return rules
 
 
 def _serialize_rule(rule: PinnedRule) -> dict[str, Any]:

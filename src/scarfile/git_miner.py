@@ -539,6 +539,12 @@ def get_staged_file(repo_root: Path, file_path: str) -> str | None:
     return result.stdout
 
 
+def is_staged(repo_root: Path, file_path: str) -> bool:
+    """Return True if the git index has this file, changed or not."""
+    result = _run_git(repo_root, ["cat-file", "-e", f":{_normalize_git_path(file_path)}"])
+    return result.returncode == 0
+
+
 def get_commit_file_diffs(
     repo_root: Path, commit_hash: str, *, context_lines: int = 0
 ) -> dict[str, str]:

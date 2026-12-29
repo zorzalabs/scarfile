@@ -13,8 +13,10 @@ from scarfile.ast_anchor import (
 from scarfile.git_miner import (
     get_staged_file,
     get_working_tree_diff,
+    is_staged,
     resolve_repo_root,
 )
+from scarfile.pinned_rules import follow_renames
 from scarfile.ranking import DEFAULT_HALF_LIFE_DAYS, rank_scars
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
@@ -129,18 +131,24 @@ def check_repository(
             db_outdated=db_outdated,
         )
 
-    all_rules: list[PinnedRule] = RuleStore(resolved_rules).load() if rules_exists else []
-    rules_by_file: dict[str, list[PinnedRule]] = {}
-    for rule in all_rules:
-        rules_by_file.setdefault(rule.file_path, []).append(rule)
-
     targets: list[FileCheckTarget] = []
     warnings: list[CheckWarning] = []
     details: list[InvariantDetail] = []
     touched_by_file: dict[str, TouchedSymbols] = {}
 
     store: ScarStore | None = ScarStore(resolved_db) if db_exists else None
+
+    def exists(path: str) -> bool:
+        return is_staged(repo_root, path) if staged else (repo_root / path).exists()
+
+    def current_path(path: str) -> str:
+        return store.find_moved_file(path, exists) if store is not None else path
+
     try:
+        rules_by_file: dict[str, list[PinnedRule]] = {}
+        for rule in follow_renames(RuleStore(resolved_rules).load(), current_path):
+            rules_by_file.setdefault(rule.file_path, []).append(rule)
+
         for file_path in sorted(file_hunks):
             hunk_ranges = file_hunks[file_path]
             source = read_current_source(repo_root, file_path, staged=staged)
