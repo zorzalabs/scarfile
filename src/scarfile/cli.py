@@ -24,6 +24,7 @@ from rich.text import Text
 from typer.core import TyperGroup
 
 from scarfile.ast_anchor import extract_symbols, map_diff_to_symbols
+from scarfile.check_report import check_to_dict
 from scarfile.checker import (
     CheckResult,
     CheckWarning,
@@ -171,6 +172,11 @@ EXIT_NO_INDEX = 3  # 2 is what Typer uses for wrong arguments.
 def _print_error(message: object) -> None:
     # Text keeps square brackets and emoji codes as they are. A plain string would be read as markup.
     err_console.print(Text.assemble(("Error:", "bold red"), f" {message}"), soft_wrap=True)
+
+
+def _print_json(data: dict[str, object]) -> None:
+    # Escaped, so that no console has to know the characters.
+    typer.echo(json.dumps(data, indent=2))
 
 
 def _print_missing_index(db_path: Path) -> None:
@@ -1018,6 +1024,10 @@ def check(
             help="SQLite database path (defaults to <repo>/.scarfile/scarfile.db).",
         ),
     ] = None,
+    output_format: Annotated[
+        OutputFormat,
+        typer.Option("--format", "-f", help="Print text for people, or JSON for scripts."),
+    ] = OutputFormat.TEXT,
     half_life: HalfLifeOption = DEFAULT_HALF_LIFE_DAYS,
 ) -> None:
     """Check current git diff against mined invariants and pinned rules."""
@@ -1032,7 +1042,10 @@ def check(
         raise typer.Exit(code=1) from exc
 
     _print_check_notes(result)
-    _print_check(result, strict=strict, min_severity=min_severity)
+    if output_format is OutputFormat.JSON:
+        _print_json(check_to_dict(result))
+    else:
+        _print_check(result, strict=strict, min_severity=min_severity)
 
     if strict and result.blocking(min_severity):
         raise typer.Exit(code=EXIT_WARNINGS_FOUND)
@@ -1061,8 +1074,7 @@ def _print_explanation(answer: Text | dict[str, object]) -> None:
     if isinstance(answer, Text):
         console.print(answer, soft_wrap=True)
     else:
-        # Escaped, so that no console has to know the characters.
-        typer.echo(json.dumps(answer, indent=2))
+        _print_json(answer)
 
 
 def _load_diffs(
