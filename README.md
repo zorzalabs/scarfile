@@ -57,6 +57,9 @@ scarfile pin auth/session.py::refresh_session "Hold _session_lock across token l
 # List every pinned rule in .scarfile/rules.json
 scarfile rules
 
+# Remove a pinned rule by its ID (on main, coming in 0.2.0)
+scarfile unpin 38fc51cdac8e
+
 # Check staged changes against mined scars and pinned rules (non-zero exit on warnings)
 scarfile check --staged --strict
 ```

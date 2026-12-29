@@ -641,6 +641,43 @@ def rules(
 
 
 @app.command()
+def unpin(
+    rule_id: Annotated[
+        str,
+        typer.Argument(metavar="ID", help="ID of the rule, as listed by `scarfile rules`."),
+    ],
+    repo: Annotated[
+        Path,
+        typer.Option("--repo", "-r", help="Path to the git repository."),
+    ] = Path("."),
+) -> None:
+    """Remove a pinned rule from `.scarfile/rules.json`."""
+    try:
+        repo_root = resolve_repo_root(repo)
+    except GitMinerError as exc:
+        _print_error(exc)
+        raise typer.Exit(code=1) from exc
+
+    rules_path = repo_root / DEFAULT_RULES_RELATIVE_PATH
+    store = RuleStore(rules_path)
+    removed = next((item for item in store.load() if item.id == rule_id), None)
+    if removed is None:
+        _print_error(f"There is no pinned rule with the ID {rule_id}. `scarfile rules` lists them.")
+        raise typer.Exit(code=1)
+    store.remove_rule(removed.id)
+
+    facts = _facts(
+        {
+            "Removed": removed.id,
+            "Target": removed.symbol_id or removed.file_path,
+            "Rule": removed.rule,
+            "File": rules_path,
+        }
+    )
+    console.print(Panel(facts, title="scarfile unpin", border_style="cyan"))
+
+
+@app.command()
 def check(
     staged: Annotated[
         bool,
