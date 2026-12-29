@@ -172,6 +172,20 @@ def _print_outdated_index() -> None:
     )
 
 
+def _print_orphaned_rules(orphaned: Iterable[PinnedRule]) -> None:
+    for rule in orphaned:
+        err_console.print(
+            Text.assemble(
+                ("Rule without a target:", "bold yellow"),
+                f" there is no {rule.symbol_id or rule.file_path}, so this rule never applies: "
+                f"{rule.rule}\nPin it to the new place, or remove it with ",
+                (f"scarfile unpin {rule.id}", "bold"),
+                ".",
+            ),
+            soft_wrap=True,
+        )
+
+
 def _print_index_age(repo_root: Path, db_path: Path) -> None:
     """Say so if the index doesn't know the newest commits."""
     with ScarStore(db_path) as store:
@@ -745,6 +759,7 @@ def check(
 
     if result.db_outdated:
         _print_outdated_index()
+    _print_orphaned_rules(result.orphaned_rules)
 
     scope_label = "staged diff" if staged else "working-tree diff"
     if not result.targets:

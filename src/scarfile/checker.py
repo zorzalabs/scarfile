@@ -7,6 +7,7 @@ from pathlib import Path
 
 from scarfile.ast_anchor import (
     extract_symbols,
+    is_every_symbol_known,
     map_line_ranges_to_symbols,
     parse_multi_file_diff,
 )
@@ -68,6 +69,8 @@ class CheckResult:
     db_exists: bool
     rules_exists: bool
     db_outdated: bool = False
+    # Pinned rules that can't apply to anything, because their file or symbol is gone.
+    orphaned_rules: tuple[PinnedRule, ...] = ()
 
     @property
     def has_warnings(self) -> bool:
@@ -91,6 +94,14 @@ def read_current_source(repo_root: Path, file_path: str, *, staged: bool = False
     if b"\x00" in raw:
         return None
     return raw.decode("utf-8", errors="replace")
+
+
+def _is_orphaned(rule: PinnedRule, source: str | None) -> bool:
+    """Return True if a rule's symbol isn't in its file any more."""
+    if not rule.symbol_id or source is None or not is_every_symbol_known(source, rule.file_path):
+        return False
+    symbols = TouchedSymbols(symbol.symbol_id for symbol in extract_symbols(source, rule.file_path))
+    return not symbols.is_covered_by(rule.symbol_id)
 
 
 def _moved_scar(detail: InvariantDetail, file_path: str) -> InvariantDetail:
@@ -128,18 +139,6 @@ def check_repository(
 
     diff_text = get_working_tree_diff(repo_root, staged=staged)
     file_hunks = parse_multi_file_diff(diff_text)
-    if not file_hunks:
-        return CheckResult(
-            repo_root=repo_root,
-            staged=staged,
-            targets=(),
-            warnings=(),
-            db_path=resolved_db,
-            db_exists=db_exists,
-            rules_exists=rules_exists,
-            db_outdated=db_outdated,
-        )
-
     targets: list[FileCheckTarget] = []
     warnings: list[CheckWarning] = []
     details: list[InvariantDetail] = []
@@ -159,8 +158,13 @@ def check_repository(
 
     try:
         rules_by_file: dict[str, list[PinnedRule]] = {}
+        orphaned_rules: list[PinnedRule] = []
         for rule in follow_renames(RuleStore(resolved_rules).load(), current_path):
             rules_by_file.setdefault(rule.file_path, []).append(rule)
+            if not exists(rule.file_path) or _is_orphaned(
+                rule, read_current_source(repo_root, rule.file_path, staged=staged)
+            ):
+                orphaned_rules.append(rule)
 
         for file_path in sorted(file_hunks):
             hunk_ranges = file_hunks[file_path]
@@ -238,4 +242,5 @@ def check_repository(
         db_exists=db_exists,
         rules_exists=rules_exists,
         db_outdated=db_outdated,
+        orphaned_rules=tuple(orphaned_rules),
     )

@@ -50,6 +50,15 @@ def extract_symbols(source: str, file_path: str) -> list[SymbolInfo]:
     return separate_repeated_names(symbols)
 
 
+def is_every_symbol_known(source: str, file_path: str) -> bool:
+    """Return False if `extract_symbols` may miss some: no grammar for the file, or a syntax error."""
+    language = language_for_file(_normalize_path(file_path))
+    if language is None:
+        return False
+    tree = parser_for(language).parse(source.encode("utf-8", errors="replace"))
+    return not tree.root_node.has_error
+
+
 def _merge_line_numbers(lines: Sequence[int]) -> list[DiffHunkRange]:
     if not lines:
         return []
