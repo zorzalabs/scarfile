@@ -539,10 +539,10 @@ def get_staged_file(repo_root: Path, file_path: str) -> str | None:
     return result.stdout
 
 
-def is_staged(repo_root: Path, file_path: str) -> bool:
-    """Return True if the git index has this file, changed or not."""
-    result = _run_git(repo_root, ["cat-file", "-e", f":{_normalize_git_path(file_path)}"])
-    return result.returncode == 0
+def is_in_git(repo_root: Path, file_path: str, commit: str = "") -> bool:
+    """Return True if a commit has this file, or the git index if no commit is given."""
+    name = f"{commit}:{_normalize_git_path(file_path)}"
+    return _run_git(repo_root, ["cat-file", "-e", name]).returncode == 0
 
 
 def get_commit_file_diffs(
@@ -566,12 +566,49 @@ def get_commit_file_diffs(
     return _split_diff_by_file(result.stdout)
 
 
+def is_shallow(repo_root: Path) -> bool:
+    """Return True if this clone has only part of the history."""
+    return _run_git(repo_root, ["rev-parse", "--is-shallow-repository"]).stdout.strip() == "true"
+
+
+def find_branch_start(repo_root: Path, base: str) -> str:
+    """Return the commit where the current branch left `base`."""
+    commit = _run_git(
+        repo_root, ["rev-parse", "--verify", "--quiet", "--end-of-options", f"{base}^{{commit}}"]
+    ).stdout.strip()
+    start = _run_git(repo_root, ["merge-base", commit, "HEAD"]).stdout.strip() if commit else ""
+    if start:
+        return start
+    problem = (
+        f"The current branch and {base} have no commit in common."
+        if commit
+        else f"There is no branch or commit called {base}."
+    )
+    if is_shallow(repo_root):
+        problem += (
+            " This clone has only part of the history. Run `git fetch --unshallow`, or set "
+            "`fetch-depth: 0` for actions/checkout."
+        )
+    raise GitMinerError(problem)
+
+
+def list_commits_after(repo_root: Path, start: str) -> set[str]:
+    """Return the hashes of the commits on the current branch that aren't in `start`."""
+    return set(_run_git(repo_root, ["rev-list", f"{start}..HEAD"]).stdout.split())
+
+
+def get_branch_diff(repo_root: Path, start: str) -> str:
+    """Return what the commits after `start` changed, without uncommitted changes."""
+    return _run_diff(repo_root, [start, "HEAD"])
+
+
 def get_working_tree_diff(repo_root: Path, *, staged: bool = False) -> str:
     """Return `-U0` unified git diff for unstaged or staged (`--cached`) changes."""
-    cmd = ["diff", *_DIFF_OPTIONS]
-    if staged:
-        cmd.append("--cached")
-    result = _run_git(repo_root, cmd)
+    return _run_diff(repo_root, ["--cached"] if staged else [])
+
+
+def _run_diff(repo_root: Path, args: list[str]) -> str:
+    result = _run_git(repo_root, ["diff", *_DIFF_OPTIONS, *args])
     if result.returncode != 0:
         detail = result.stderr.strip() or "git diff failed"
         raise GitMinerError(f"git diff failed in {repo_root}: {detail}")

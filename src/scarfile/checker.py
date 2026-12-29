@@ -13,9 +13,13 @@ from scarfile.ast_anchor import (
 )
 from scarfile.diff_text import split_files
 from scarfile.git_miner import (
+    find_branch_start,
+    get_branch_diff,
+    get_file_at_commit,
     get_staged_file,
     get_working_tree_diff,
-    is_staged,
+    is_in_git,
+    list_commits_after,
     resolve_repo_root,
 )
 from scarfile.pinned_rules import follow_renames, moved_symbol_id
@@ -64,6 +68,7 @@ class CheckResult:
 
     repo_root: Path
     staged: bool
+    base: str | None
     targets: tuple[FileCheckTarget, ...]
     warnings: tuple[CheckWarning, ...]
     db_path: Path
@@ -119,11 +124,15 @@ def check_repository(
     repo_path: str | Path,
     *,
     staged: bool = False,
+    base: str | None = None,
     db_path: str | Path | None = None,
     rules_path: str | Path | None = None,
     half_life_days: float = DEFAULT_HALF_LIFE_DAYS,
 ) -> CheckResult:
-    """Inspect working-tree or staged diff and match touched AST symbols against scars and rules."""
+    """Inspect a diff and match touched AST symbols against scars and rules.
+
+    The diff has the unstaged changes, the staged ones, or with `base` the commits of this branch.
+    """
     repo_root = resolve_repo_root(Path(repo_path))
     resolved_db = (
         Path(db_path).expanduser().resolve()
@@ -140,7 +149,13 @@ def check_repository(
     rules_exists = resolved_rules.exists()
     db_outdated = is_index_outdated(resolved_db)
 
-    diff_text = get_working_tree_diff(repo_root, staged=staged)
+    own_commits: set[str] = set()
+    if base is not None:
+        branch_start = find_branch_start(repo_root, base)
+        diff_text = get_branch_diff(repo_root, branch_start)
+        own_commits = list_commits_after(repo_root, branch_start)
+    else:
+        diff_text = get_working_tree_diff(repo_root, staged=staged)
     file_hunks = parse_multi_file_diff(diff_text)
     targets: list[FileCheckTarget] = []
     warnings: list[CheckWarning] = []
@@ -150,8 +165,15 @@ def check_repository(
 
     store: ScarStore | None = ScarStore(resolved_db) if db_exists else None
 
+    def read_source(path: str) -> str | None:
+        if base is not None:
+            return get_file_at_commit(repo_root, "HEAD", path)
+        return read_current_source(repo_root, path, staged=staged)
+
     def exists(path: str) -> bool:
-        return is_staged(repo_root, path) if staged else (repo_root / path).exists()
+        if base is not None or staged:
+            return is_in_git(repo_root, path, "HEAD" if base is not None else "")
+        return (repo_root / path).exists()
 
     renamed = {file.old_path: file.path for file in split_files(diff_text) if file.old_path}
     old_paths = {new: old for old, new in renamed.items()}
@@ -165,9 +187,7 @@ def check_repository(
         orphaned_rules: list[PinnedRule] = []
         for rule in follow_renames(RuleStore(resolved_rules).load(), current_path):
             rules_by_file.setdefault(rule.file_path, []).append(rule)
-            if not exists(rule.file_path) or _is_orphaned(
-                rule, read_current_source(repo_root, rule.file_path, staged=staged)
-            ):
+            if not exists(rule.file_path) or _is_orphaned(rule, read_source(rule.file_path)):
                 orphaned_rules.append(rule)
 
         reviews = {
@@ -178,7 +198,7 @@ def check_repository(
 
         for file_path in sorted(file_hunks):
             hunk_ranges = file_hunks[file_path]
-            source = read_current_source(repo_root, file_path, staged=staged)
+            source = read_source(file_path)
             sources[file_path] = source
 
             touched_symbol_ids: list[str] = []
@@ -229,6 +249,9 @@ def check_repository(
     reviewed: list[CheckWarning] = []
     for scar in rank_scars(details, half_life_days=half_life_days):
         inv = scar.detail.invariant
+        # A fix on this branch is part of the change, not something the change could break.
+        if inv.commit_hash in own_commits:
+            continue
         if not touched_by_file[inv.file_path].is_covered_by(inv.symbol_id):
             continue
         review = reviews.get((inv.commit_hash, inv.file_path, inv.symbol_id))
@@ -255,6 +278,7 @@ def check_repository(
     return CheckResult(
         repo_root=repo_root,
         staged=staged,
+        base=base,
         targets=tuple(targets),
         warnings=tuple(warnings),
         db_path=resolved_db,

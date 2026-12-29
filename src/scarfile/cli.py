@@ -876,6 +876,15 @@ def check(
             help="Check staged changes (`git diff --cached`) instead of unstaged changes.",
         ),
     ] = False,
+    base: Annotated[
+        str | None,
+        typer.Option(
+            "--base",
+            "-b",
+            metavar="BRANCH",
+            help="Check the commits of this branch since it left BRANCH, e.g. `origin/main`.",
+        ),
+    ] = None,
     repo: Annotated[
         Path,
         typer.Option("--repo", "-r", help="Path to the git repository."),
@@ -898,9 +907,11 @@ def check(
     half_life: HalfLifeOption = DEFAULT_HALF_LIFE_DAYS,
 ) -> None:
     """Check current git diff against mined invariants and pinned rules."""
+    if staged and base is not None:
+        raise typer.BadParameter("--staged and --base can't be used together.")
     try:
         result = check_repository(
-            repo, staged=staged, db_path=db, half_life_days=half_life
+            repo, staged=staged, base=base, db_path=db, half_life_days=half_life
         )
     except GitMinerError as exc:
         _print_error(exc)
@@ -925,8 +936,10 @@ def check(
         console.print(f"[dim]{len(result.reviewed)} reviewed scar(s) not shown.[/dim]")
 
     scope_label = "staged diff" if staged else "working-tree diff"
+    if base is not None:
+        scope_label = f"branch diff against {base}"
     if not result.targets:
-        console.print(f"[green]No modified files in {scope_label}.[/green]")
+        console.print(Text(f"No modified files in {scope_label}.", style="green"))
         if strict and not result.db_exists:
             raise typer.Exit(code=EXIT_NO_INDEX)
         return
