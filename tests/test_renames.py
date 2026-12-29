@@ -122,3 +122,16 @@ def test_explain_and_mcp_apply_a_rule_pinned_before_the_rename(repo: Path) -> No
     assert "Keep the name" in _explain(repo, "lib/c.py::load").output
     answer = check_symbol_invariants("lib/c.py", "load", repo_path=str(repo))
     assert [rule["symbol_id"] for rule in answer["pinned_rules"]] == ["lib/c.py::load"]
+
+
+def test_check_keeps_scars_and_rules_of_a_file_renamed_in_the_same_change(repo: Path) -> None:
+    _pin(repo, "lib/c.py::load")
+    CliRunner().invoke(app, ["scan", str(repo)])
+    git(repo, "mv", "lib/c.py", "lib/größe d.py")
+    _edit(repo, "lib/größe d.py", "return 1", "return 2")
+    git(repo, "add", "-A", "lib")
+
+    warnings = check_repository(repo, staged=True).warnings
+
+    assert [warning.kind for warning in warnings] == ["pinned_rule", "invariant"]
+    assert {warning.symbol_id for warning in warnings} == {"lib/größe d.py::load"}

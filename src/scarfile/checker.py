@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from scarfile.ast_anchor import (
@@ -10,13 +10,14 @@ from scarfile.ast_anchor import (
     map_line_ranges_to_symbols,
     parse_multi_file_diff,
 )
+from scarfile.diff_text import split_files
 from scarfile.git_miner import (
     get_staged_file,
     get_working_tree_diff,
     is_staged,
     resolve_repo_root,
 )
-from scarfile.pinned_rules import follow_renames
+from scarfile.pinned_rules import follow_renames, moved_symbol_id
 from scarfile.ranking import DEFAULT_HALF_LIFE_DAYS, rank_scars
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
@@ -92,6 +93,14 @@ def read_current_source(repo_root: Path, file_path: str, *, staged: bool = False
     return raw.decode("utf-8", errors="replace")
 
 
+def _moved_scar(detail: InvariantDetail, file_path: str) -> InvariantDetail:
+    """Return a scar as if its file always had this name."""
+    symbol_id = moved_symbol_id(detail.invariant.symbol_id, file_path)
+    return replace(
+        detail, invariant=replace(detail.invariant, file_path=file_path, symbol_id=symbol_id)
+    )
+
+
 def check_repository(
     repo_path: str | Path,
     *,
@@ -141,8 +150,12 @@ def check_repository(
     def exists(path: str) -> bool:
         return is_staged(repo_root, path) if staged else (repo_root / path).exists()
 
+    renamed = {file.old_path: file.path for file in split_files(diff_text) if file.old_path}
+    old_paths = {new: old for old, new in renamed.items()}
+
     def current_path(path: str) -> str:
-        return store.find_moved_file(path, exists) if store is not None else path
+        path = store.find_moved_file(path, exists) if store is not None else path
+        return renamed.get(path, path)
 
     try:
         rules_by_file: dict[str, list[PinnedRule]] = {}
@@ -189,6 +202,11 @@ def check_repository(
 
             if store is not None:
                 details.extend(store.get_invariants_for_file(file_path))
+                if file_path in old_paths:
+                    details.extend(
+                        _moved_scar(detail, file_path)
+                        for detail in store.get_invariants_for_file(old_paths[file_path])
+                    )
     finally:
         if store is not None:
             store.close()

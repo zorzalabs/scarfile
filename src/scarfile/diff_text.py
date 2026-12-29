@@ -16,6 +16,8 @@ class FileDiff:
     path: str
     lines: tuple[str, ...]
     is_deleted: bool
+    # Only set if the diff renames the file.
+    old_path: str | None = None
 
 
 def split_lines(text: str) -> list[str]:
@@ -48,10 +50,13 @@ def split_files(diff_text: str) -> list[FileDiff]:
 def _read_section(section: list[str]) -> FileDiff | None:
     path = _path_from_git_line(section[0])
     is_deleted = False
+    old_path = None
     for line in section[1:]:
         if line.startswith("@@"):
             break
-        if line.startswith("rename to "):
+        if line.startswith("rename from "):
+            old_path = _plain_name(line[len("rename from ") :])
+        elif line.startswith("rename to "):
             path = _plain_name(line[len("rename to ") :])
         elif line.startswith("+++ "):
             is_deleted = _plain_name(line[4:]) == "/dev/null"
@@ -60,7 +65,7 @@ def _read_section(section: list[str]) -> FileDiff | None:
             break
     if not path:
         return None
-    return FileDiff(path=path, lines=tuple(section), is_deleted=is_deleted)
+    return FileDiff(path=path, lines=tuple(section), is_deleted=is_deleted, old_path=old_path)
 
 
 def _path_from_git_line(line: str) -> str | None:
