@@ -211,6 +211,62 @@ To block only for serious scars, use `args: [--scan-if-missing, --min-severity, 
 
 Without `--strict`, warnings and a missing index exit with 0.
 
+## Pull requests
+
+On `main`, coming in 0.2.0: `scarfile check --base origin/main` checks the commits of a branch instead of uncommitted changes. With `--format github`, the warnings show up on the changed lines of a pull request. Save this as `.github/workflows/scarfile.yml`:
+
+```yaml
+name: scarfile
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # Scarfile needs the whole history
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uvx scarfile check --scan-if-missing --base "origin/$GITHUB_BASE_REF" --format github
+```
+
+This only shows warnings. Add `--strict` to fail the job. Fixes made on the branch itself don't count as scars. Each function or file gets one annotation, and GitHub shows about ten per step, so the most important come first.
+
+For other CI systems and scripts, use `--format json`. In the [example repository](#example-warning), a change to `refresh_session` on a branch gives this, shortened to one warning:
+
+```json
+{
+  "compared": "branch",
+  "base": "main",
+  "scanned": true,
+  "index_outdated": false,
+  "modified_files": [
+    {"file_path": "auth/session.py", "touched_symbols": ["auth/session.py::refresh_session"]}
+  ],
+  "warnings": [
+    {
+      "kind": "invariant",
+      "severity": "high",
+      "signal_type": "revert",
+      "confidence": 0.95,
+      "file_path": "auth/session.py",
+      "symbol_id": "auth/session.py::refresh_session",
+      "line": 32,
+      "end_line": 32,
+      "message": "Revert \"perf(auth): check session map before acquiring lock in refresh_session\"",
+      "commit_hash": "9b88440703657e93c6506fed2a18334343e14013",
+      "rule_id": null,
+      "authored_at": "2026-12-29T10:09:48+01:00"
+    }
+  ],
+  "reviewed": [],
+  "orphaned_rules": []
+}
+```
+
+`kind` is `invariant` for scars and `pinned_rule` for rules. `symbol_id` is `null` for a whole file, and `line` for a deleted file. `reviewed` has the same fields as `warnings`, and `orphaned_rules` lists rules whose file or symbol is gone.
+
 ## MCP Setup
 
 `scarfile mcp` runs a read-only stdio MCP server exposing three tools:
