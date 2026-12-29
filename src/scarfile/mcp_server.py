@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import sqlite3
 import sys
@@ -26,6 +25,7 @@ from scarfile.ranking import SEVERITY_RANK, rank_scars, severity_of
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
     DEFAULT_RULES_RELATIVE_PATH,
+    BrokenFileError,
     InvariantDetail,
     PinnedRule,
     RuleStore,
@@ -140,7 +140,7 @@ def _load_pinned_rules(ctx: _RepoContext) -> list[PinnedRule]:
         return []
     try:
         return RuleStore(ctx.rules_path).load()
-    except (json.JSONDecodeError, TypeError, OSError) as exc:
+    except (BrokenFileError, OSError) as exc:
         logger.warning("Failed to read pinned rules from %s: %s", ctx.rules_path, exc)
         return []
 

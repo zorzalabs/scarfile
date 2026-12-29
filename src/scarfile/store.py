@@ -86,6 +86,28 @@ END;
 """
 
 
+class BrokenFileError(ValueError):
+    """Raised when a JSON file in `.scarfile/` can't be read."""
+
+
+def _load_json_list(path: Path) -> list[dict[str, object]]:
+    """Read a JSON list of objects. A missing or empty file counts as an empty list."""
+    if not path.exists():
+        return []
+    try:
+        raw = path.read_text(encoding="utf-8").strip()
+        payload = json.loads(raw) if raw else []
+    except json.JSONDecodeError as exc:
+        if any(line.startswith("<<<<<<< ") for line in raw.splitlines()):
+            raise BrokenFileError(f"{path} has an unresolved merge conflict.") from exc
+        raise BrokenFileError(f"{path} is not valid JSON: {exc}") from exc
+    except UnicodeDecodeError as exc:
+        raise BrokenFileError(f"{path} is not valid UTF-8: {exc}") from exc
+    if not isinstance(payload, list):
+        raise BrokenFileError(f"{path} has to contain a JSON list.")
+    return [item for item in payload if isinstance(item, dict)]
+
+
 def _utc_now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -263,15 +285,7 @@ class RuleStore:
 
     def load(self) -> list[PinnedRule]:
         """Load all pinned rules from disk; returns an empty list if the file does not exist."""
-        if not self.rules_path.exists():
-            return []
-        raw = self.rules_path.read_text(encoding="utf-8").strip()
-        if not raw:
-            return []
-        payload = json.loads(raw)
-        if not isinstance(payload, list):
-            raise TypeError(f"Expected JSON list in {self.rules_path}")
-        return [PinnedRule.from_dict(item) for item in payload if isinstance(item, dict)]
+        return [PinnedRule.from_dict(item) for item in _load_json_list(self.rules_path)]
 
     def save(self, rules: Sequence[PinnedRule]) -> None:
         """Persist pinned rules as clean, deterministic git-trackable JSON."""

@@ -20,6 +20,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
+from typer.core import TyperGroup
 
 from scarfile.ast_anchor import extract_symbols, map_diff_to_symbols
 from scarfile.checker import check_repository, read_current_source
@@ -51,6 +52,7 @@ from scarfile.scar_diff import scar_diff
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
     DEFAULT_RULES_RELATIVE_PATH,
+    BrokenFileError,
     CommitRecord,
     InvariantDetail,
     InvariantRecord,
@@ -63,8 +65,21 @@ from scarfile.store import (
 )
 from scarfile.suggest import close_matches
 
+
+class _ScarfileGroup(TyperGroup):
+    """Prints the same error in every command that reads a broken file."""
+
+    def invoke(self, ctx: typer.Context) -> object:
+        try:
+            return super().invoke(ctx)
+        except BrokenFileError as exc:
+            _print_error(exc)
+            raise typer.Exit(code=1) from exc
+
+
 app = typer.Typer(
     name="scarfile",
+    cls=_ScarfileGroup,
     help="Mine git history for fragile bugfixes, reverts, and workarounds.",
     no_args_is_help=True,
 )
