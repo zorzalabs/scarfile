@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from scarfile.ast_anchor import (
+    DiffHunkRange,
     extract_symbols,
     is_every_symbol_known,
     map_line_ranges_to_symbols,
@@ -65,6 +67,9 @@ class CheckWarning:
     commit_hash: str = ""
     authored_at: str = ""
     rule_id: str = ""
+    # The first changed line that this is about, and the last one of that block. None for a deleted file.
+    line: int | None = None
+    end_line: int | None = None
 
     @property
     def severity(self) -> str:
@@ -127,6 +132,40 @@ def _is_orphaned(rule: PinnedRule, source: str | None) -> bool:
     return not symbols.is_covered_by(rule.symbol_id)
 
 
+class _ChangedFile:
+    """One file of the change, with the symbols each block of changed lines touches."""
+
+    def __init__(
+        self, file_path: str, hunk_ranges: Sequence[DiffHunkRange], source: str | None
+    ) -> None:
+        self.source = source
+        symbols = extract_symbols(source, file_path) if source is not None and hunk_ranges else []
+        self._hunks = [
+            (hunk, map_line_ranges_to_symbols(symbols, [hunk], source=source))
+            for hunk in hunk_ranges
+        ]
+        ids = (symbol.symbol_id for _, touched in self._hunks for symbol in touched)
+        self.symbol_ids = tuple(dict.fromkeys(ids))
+        self._touched = TouchedSymbols(self.symbol_ids)
+
+    def is_covered_by(self, symbol_id: str) -> bool:
+        """Return True if a scar or rule for this symbol applies to the change."""
+        return self._touched.is_covered_by(symbol_id)
+
+    def lines_of(self, symbol_id: str) -> tuple[int, int] | tuple[None, None]:
+        """Return the first block of changed lines that a scar or rule for this symbol is about."""
+        for hunk, touched in self._hunks:
+            if not symbol_id:
+                return hunk.start_line, hunk.end_line
+            for symbol in touched:
+                if TouchedSymbols([symbol.symbol_id]).is_covered_by(symbol_id):
+                    return (
+                        max(hunk.start_line, symbol.start_line),
+                        min(hunk.end_line, symbol.end_line),
+                    )
+        return None, None
+
+
 def _moved_scar(detail: InvariantDetail, file_path: str) -> InvariantDetail:
     """Return a scar as if its file always had this name."""
     symbol_id = moved_symbol_id(detail.invariant.symbol_id, file_path)
@@ -175,8 +214,7 @@ def check_repository(
     targets: list[FileCheckTarget] = []
     warnings: list[CheckWarning] = []
     details: list[InvariantDetail] = []
-    touched_by_file: dict[str, TouchedSymbols] = {}
-    sources: dict[str, str | None] = {}
+    changed_files: dict[str, _ChangedFile] = {}
 
     store: ScarStore | None = ScarStore(resolved_db) if db_exists else None
 
@@ -212,30 +250,20 @@ def check_repository(
         }
 
         for file_path in sorted(file_hunks):
-            hunk_ranges = file_hunks[file_path]
-            source = read_source(file_path)
-            sources[file_path] = source
-
-            touched_symbol_ids: list[str] = []
-            if source is not None and hunk_ranges:
-                symbols = extract_symbols(source, file_path)
-                matched = map_line_ranges_to_symbols(symbols, hunk_ranges, source=source)
-                touched_symbol_ids = [sym.symbol_id for sym in matched]
-
+            changed = _ChangedFile(file_path, file_hunks[file_path], read_source(file_path))
+            changed_files[file_path] = changed
             targets.append(
                 FileCheckTarget(
                     file_path=file_path,
-                    touched_symbols=tuple(touched_symbol_ids),
-                    hunk_count=len(hunk_ranges),
+                    touched_symbols=changed.symbol_ids,
+                    hunk_count=len(file_hunks[file_path]),
                 )
             )
 
-            touched = TouchedSymbols(touched_symbol_ids)
-            touched_by_file[file_path] = touched
-
             # Pinned rules come before anything from git history.
             for rule in rules_by_file.get(file_path, []):
-                if touched.is_covered_by(rule.symbol_id):
+                if changed.is_covered_by(rule.symbol_id):
+                    line, end_line = changed.lines_of(rule.symbol_id)
                     warnings.append(
                         CheckWarning(
                             kind="pinned_rule",
@@ -247,6 +275,8 @@ def check_repository(
                             message=rule.rule,
                             authored_at=rule.created_at,
                             rule_id=rule.id,
+                            line=line,
+                            end_line=end_line,
                         )
                     )
 
@@ -267,14 +297,15 @@ def check_repository(
         # A fix on this branch is part of the change, not something the change could break.
         if inv.commit_hash in own_commits:
             continue
-        if not touched_by_file[inv.file_path].is_covered_by(inv.symbol_id):
+        changed = changed_files[inv.file_path]
+        if not changed.is_covered_by(inv.symbol_id):
             continue
+        line, end_line = changed.lines_of(inv.symbol_id)
         review = reviews.get((inv.commit_hash, inv.file_path, inv.symbol_id))
-        source = sources[inv.file_path]
         is_reviewed = (
             review is not None
-            and source is not None
-            and review == fingerprint(source, inv.file_path, inv.symbol_id)
+            and changed.source is not None
+            and review == fingerprint(changed.source, inv.file_path, inv.symbol_id)
         )
         (reviewed if is_reviewed else warnings).append(
             CheckWarning(
@@ -287,6 +318,8 @@ def check_repository(
                 message=inv.summary,
                 commit_hash=inv.commit_hash,
                 authored_at=scar.detail.authored_at,
+                line=line,
+                end_line=end_line,
             )
         )
 
