@@ -90,7 +90,7 @@ class BrokenFileError(ValueError):
     """Raised when a JSON file in `.scarfile/` can't be read."""
 
 
-def _load_json_list(path: Path) -> list[dict[str, object]]:
+def load_json_list(path: Path) -> list[dict[str, object]]:
     """Read a JSON list of objects. A missing or empty file counts as an empty list."""
     if not path.exists():
         return []
@@ -285,7 +285,7 @@ class RuleStore:
 
     def load(self) -> list[PinnedRule]:
         """Load all pinned rules from disk; returns an empty list if the file does not exist."""
-        return [PinnedRule.from_dict(item) for item in _load_json_list(self.rules_path)]
+        return [PinnedRule.from_dict(item) for item in load_json_list(self.rules_path)]
 
     def save(self, rules: Sequence[PinnedRule]) -> None:
         """Persist pinned rules as clean, deterministic git-trackable JSON."""
