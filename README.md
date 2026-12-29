@@ -191,6 +191,15 @@ repos:
 
 Run `scarfile scan` once in every clone first. The index isn't in git, and without it the hook fails instead of letting every commit through.
 
+On `main`, coming in 0.2.0: with `--scan-if-missing`, the first commit in a new clone builds the index, so nobody has to remember the scan. Run `scarfile scan` now and then to add newer history.
+
+```yaml
+      - id: scarfile-check
+        args: [--scan-if-missing]
+```
+
+To block only for serious scars, use `args: [--scan-if-missing, --min-severity, high]`. Reverts, regressions and race conditions are `high`, hotfixes, workarounds and hotspots `medium`, and plain bugfixes `low`. Pinned rules are `critical`, so they always block.
+
 `scarfile check --strict` exits with:
 
 | Code | Meaning |
