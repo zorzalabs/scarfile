@@ -761,6 +761,9 @@ def check(
         _print_outdated_index()
     _print_orphaned_rules(result.orphaned_rules)
 
+    if result.reviewed:
+        console.print(f"[dim]{len(result.reviewed)} reviewed scar(s) not shown.[/dim]")
+
     scope_label = "staged diff" if staged else "working-tree diff"
     if not result.targets:
         console.print(f"[green]No modified files in {scope_label}.[/green]")

@@ -20,6 +20,7 @@ from scarfile.git_miner import (
 )
 from scarfile.pinned_rules import follow_renames, moved_symbol_id
 from scarfile.ranking import DEFAULT_HALF_LIFE_DAYS, rank_scars
+from scarfile.reviews import DEFAULT_REVIEWS_RELATIVE_PATH, ReviewStore, fingerprint
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
     DEFAULT_RULES_RELATIVE_PATH,
@@ -71,6 +72,8 @@ class CheckResult:
     db_outdated: bool = False
     # Pinned rules that can't apply to anything, because their file or symbol is gone.
     orphaned_rules: tuple[PinnedRule, ...] = ()
+    # Scars the change touches, but someone has reviewed for exactly this version of the code.
+    reviewed: tuple[CheckWarning, ...] = ()
 
     @property
     def has_warnings(self) -> bool:
@@ -143,6 +146,7 @@ def check_repository(
     warnings: list[CheckWarning] = []
     details: list[InvariantDetail] = []
     touched_by_file: dict[str, TouchedSymbols] = {}
+    sources: dict[str, str | None] = {}
 
     store: ScarStore | None = ScarStore(resolved_db) if db_exists else None
 
@@ -166,9 +170,16 @@ def check_repository(
             ):
                 orphaned_rules.append(rule)
 
+        reviews = {
+            (review.commit_hash, path, moved_symbol_id(review.symbol_id, path)): review.fingerprint
+            for review in ReviewStore(repo_root / DEFAULT_REVIEWS_RELATIVE_PATH).load()
+            for path in [current_path(review.file_path)]
+        }
+
         for file_path in sorted(file_hunks):
             hunk_ranges = file_hunks[file_path]
             source = read_current_source(repo_root, file_path, staged=staged)
+            sources[file_path] = source
 
             touched_symbol_ids: list[str] = []
             if source is not None and hunk_ranges:
@@ -215,11 +226,19 @@ def check_repository(
         if store is not None:
             store.close()
 
+    reviewed: list[CheckWarning] = []
     for scar in rank_scars(details, half_life_days=half_life_days):
         inv = scar.detail.invariant
         if not touched_by_file[inv.file_path].is_covered_by(inv.symbol_id):
             continue
-        warnings.append(
+        review = reviews.get((inv.commit_hash, inv.file_path, inv.symbol_id))
+        source = sources[inv.file_path]
+        is_reviewed = (
+            review is not None
+            and source is not None
+            and review == fingerprint(source, inv.file_path, inv.symbol_id)
+        )
+        (reviewed if is_reviewed else warnings).append(
             CheckWarning(
                 kind="invariant",
                 file_path=inv.file_path,
@@ -243,4 +262,5 @@ def check_repository(
         rules_exists=rules_exists,
         db_outdated=db_outdated,
         orphaned_rules=tuple(orphaned_rules),
+        reviewed=tuple(reviewed),
     )
