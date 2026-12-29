@@ -70,7 +70,7 @@ def github_annotations(result: CheckResult, failing: Collection[CheckWarning] = 
             _annotation(
                 "warning",
                 "scarfile has no index",
-                "Only pinned rules were checked. Run `scarfile scan` first.",
+                "Only pinned rules were checked. Run `scarfile scan` first, or add --scan-if-missing.",
             )
         )
     lines.extend(

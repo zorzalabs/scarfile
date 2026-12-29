@@ -931,6 +931,24 @@ def ack(
     )
 
 
+def _scan_if_missing(repo: Path, db: Path | None) -> None:
+    """Build the index if there is none, or if it's from before the first commit."""
+    db_path = (
+        db.expanduser().resolve()
+        if db is not None
+        else resolve_repo_root(repo) / DEFAULT_DB_RELATIVE_PATH
+    )
+    if db_path.exists():
+        with ScarStore(db_path) as store:
+            if store.get_stats().commit_count:
+                return
+    err_console.print("There is no index yet, so the git history is scanned once. This can take a while.")
+    built = _build_index(repo, db)
+    err_console.print(
+        f"Found {built.stats.invariant_count} scars in {built.stats.commit_count} commits."
+    )
+
+
 def _print_check_notes(result: CheckResult) -> None:
     """Say what keeps the check from being complete."""
     if not result.db_exists:
@@ -940,7 +958,9 @@ def _print_check_notes(result: CheckResult) -> None:
                 f" {result.db_path}\n",
                 "Only pinned rules were checked. Run ",
                 ("scarfile scan", "bold"),
-                " to check against git history too.",
+                " to check against git history too, or add ",
+                ("--scan-if-missing", "bold"),
+                ".",
             )
         )
 
@@ -1052,6 +1072,13 @@ def check(
             help="Exit with 1 when warnings are found, or with 3 when there is no index.",
         ),
     ] = False,
+    scan_if_missing: Annotated[
+        bool,
+        typer.Option(
+            "--scan-if-missing",
+            help="Scan the git history first if there is no index yet, instead of failing.",
+        ),
+    ] = False,
     min_severity: Annotated[
         Severity,
         typer.Option(
@@ -1082,6 +1109,8 @@ def check(
     if staged and base is not None:
         raise typer.BadParameter("--staged and --base can't be used together.")
     try:
+        if scan_if_missing:
+            _scan_if_missing(repo, db)
         result = check_repository(
             repo, staged=staged, base=base, db_path=db, half_life_days=half_life
         )
