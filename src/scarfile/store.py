@@ -18,7 +18,8 @@ from scarfile.symbol_names import is_same_symbol
 DEFAULT_DB_RELATIVE_PATH = Path(".scarfile") / "scarfile.db"
 DEFAULT_RULES_RELATIVE_PATH = Path(".scarfile") / "rules.json"
 
-# Raise this whenever a scan would record something different for the same history.
+# Raise this whenever a scan would record something different for the same history. That is also what
+# migrates an index: everything in it comes from git, so the next scan reads it all again.
 INDEX_VERSION = 5
 
 SCHEMA_SQL = """
@@ -51,6 +52,16 @@ CREATE TABLE IF NOT EXISTS renames (
     old_path TEXT PRIMARY KEY,
     new_path TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS anchors (
+    commit_hash TEXT NOT NULL,
+    parents TEXT NOT NULL,
+    old_path TEXT NOT NULL,
+    file_path TEXT NOT NULL,
+    symbol_ids TEXT NOT NULL,
+    is_generated INTEGER NOT NULL,
+    PRIMARY KEY (commit_hash, parents, old_path, file_path)
+) WITHOUT ROWID;
 
 CREATE INDEX IF NOT EXISTS idx_invariants_file_path ON invariants(file_path);
 CREATE INDEX IF NOT EXISTS idx_invariants_commit_hash ON invariants(commit_hash);
@@ -200,6 +211,20 @@ class CommitRecord:
     is_merge: bool = False
     files_changed: tuple[str, ...] = ()
     scanned_at: str = ""
+
+
+@dataclass(frozen=True)
+class AnchorRecord:
+    """The symbols a commit changed in one file, kept so that the next scan needn't look again."""
+
+    commit_hash: str
+    # As git shows them, separated by spaces. At the edge of a shallow clone, they are missing.
+    parents: str
+    # The file's name in that commit, and the one it has now.
+    old_path: str
+    file_path: str
+    symbol_ids: tuple[str, ...] = ()
+    is_generated: bool = False
 
 
 @dataclass(frozen=True)
@@ -404,6 +429,7 @@ class ScarStore:
             self._conn.execute("DELETE FROM invariants;")
             self._conn.execute("DELETE FROM commits;")
             self._conn.execute("DELETE FROM renames;")
+            self._conn.execute("DELETE FROM anchors;")
             self._mark_up_to_date()
 
     def _mark_up_to_date(self) -> None:
@@ -522,6 +548,46 @@ class ScarStore:
                     for old, new in renames.items()
                 ],
             )
+
+    def upsert_anchors(self, anchors: Iterable[AnchorRecord]) -> None:
+        """Remember which symbols commits changed."""
+        with self.transaction():
+            self._conn.executemany(
+                """
+                INSERT OR REPLACE INTO anchors (
+                    commit_hash, parents, old_path, file_path, symbol_ids, is_generated
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        anchor.commit_hash,
+                        anchor.parents,
+                        anchor.old_path,
+                        anchor.file_path,
+                        json.dumps(anchor.symbol_ids),
+                        int(anchor.is_generated),
+                    )
+                    for anchor in anchors
+                ],
+            )
+
+    def get_anchors(self) -> list[AnchorRecord]:
+        """Return the symbols that earlier scans found for each commit and file."""
+        rows = self._conn.execute(
+            "SELECT commit_hash, parents, old_path, file_path, symbol_ids, is_generated FROM anchors"
+        ).fetchall()
+        return [
+            AnchorRecord(
+                commit_hash=row["commit_hash"],
+                parents=row["parents"],
+                old_path=row["old_path"],
+                file_path=row["file_path"],
+                symbol_ids=tuple(json.loads(row["symbol_ids"])),
+                is_generated=bool(row["is_generated"]),
+            )
+            for row in rows
+        ]
 
     def get_current_path(self, file_path: str) -> str:
         """Return the path a renamed file has now, or the same path if it was never renamed."""
