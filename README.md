@@ -41,6 +41,9 @@ Run from the root of any git repository:
 # Index git history into .scarfile/scarfile.db
 scarfile scan
 
+# See if the index is up to date (on main, coming in 0.2.0). Scanning again only looks at new commits
+scarfile status
+
 # See what broke in a file or symbol, and which pinned rules apply
 scarfile explain auth/session.py
 scarfile explain auth/session.py::refresh_session

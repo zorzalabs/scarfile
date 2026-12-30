@@ -262,19 +262,24 @@ def _print_how_to_review(warnings: Iterable[CheckWarning], *, staged: bool) -> N
     console.print(Text(f"If the change is safe, mark it as reviewed:\n  {command}"), soft_wrap=True)
 
 
+def _describe_index_age(repo_root: Path, store: ScarStore) -> str | None:
+    """Say which commits the index doesn't know, or return None if it knows all of them."""
+    behind = count_commits_since(
+        repo_root, lambda commit_hash: store.get_commit(commit_hash) is not None
+    )
+    if behind == 0:
+        return None
+    if behind is None:
+        return "none of the latest commits are in it"
+    return f"it's {behind} commit{'' if behind == 1 else 's'} behind"
+
+
 def _print_index_age(repo_root: Path, db_path: Path) -> None:
     """Say so if the index doesn't know the newest commits."""
     with ScarStore(db_path) as store:
-        behind = count_commits_since(
-            repo_root, lambda commit_hash: store.get_commit(commit_hash) is not None
-        )
-    if behind == 0:
+        missing = _describe_index_age(repo_root, store)
+    if missing is None:
         return
-    missing = (
-        "none of the latest commits are in it"
-        if behind is None
-        else f"it's {behind} commit{'' if behind == 1 else 's'} behind"
-    )
     err_console.print(
         Text.assemble(
             ("Old index:", "bold yellow"),
@@ -648,6 +653,63 @@ def scan(
     symbols = [spot for spot in places if spot.symbol_id]
     if symbols:
         console.print(_build_spots_table("Most Fragile Symbols", symbols[:TOP_SPOTS_IN_SCAN]))
+
+
+def _format_age(moment: datetime) -> str:
+    """Return how long ago something was, in the largest unit that fits."""
+    seconds = max(0, int((datetime.now(UTC) - moment).total_seconds()))
+    for unit, length in (("day", 86_400), ("hour", 3_600), ("minute", 60)):
+        if count := seconds // length:
+            return f"{count} {unit}{'' if count == 1 else 's'} ago"
+    return "just now"
+
+
+@app.command()
+def status(
+    repo: Annotated[
+        Path,
+        typer.Option("--repo", "-r", help="Path to the git repository."),
+    ] = Path("."),
+    db: Annotated[
+        Path | None,
+        typer.Option(
+            "--db",
+            "-d",
+            help="SQLite database path (defaults to <repo>/.scarfile/scarfile.db).",
+        ),
+    ] = None,
+) -> None:
+    """Show how old the index is, and how many commits it's behind."""
+    try:
+        repo_root = resolve_repo_root(repo)
+        db_path = db.expanduser().resolve() if db is not None else repo_root / DEFAULT_DB_RELATIVE_PATH
+        if not db_path.exists():
+            _print_missing_index(db_path)
+            raise typer.Exit(code=1)
+        outdated = is_index_outdated(db_path)
+        with ScarStore(db_path) as store:
+            stats = store.get_stats()
+            last_scan = store.get_last_scan()
+            missing = _describe_index_age(repo_root, store) if stats.commit_count else "it's empty"
+    except GitMinerError as exc:
+        _print_error(exc)
+        raise typer.Exit(code=1) from exc
+
+    if outdated:
+        missing = "another version of scarfile made it"
+    facts = _facts(
+        {
+            "Repository": repo_root,
+            "Database": db_path,
+            "Last scan": _format_age(last_scan) if last_scan is not None else "never",
+            "Commits": stats.commit_count,
+            "Invariants": f"{stats.invariant_count} across {stats.file_count} files",
+            "Index": "up to date" if missing is None else f"{missing}, so run `scarfile scan`",
+        }
+    )
+    border = "green" if missing is None else "yellow"
+    console.print(Panel(facts, title="scarfile status", border_style=border))
+    _print_shallow_clone(repo_root)
 
 
 _AGE_RE = re.compile(r"(\d{1,5})([dwmy])", re.IGNORECASE)

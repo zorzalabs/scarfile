@@ -642,6 +642,11 @@ class ScarStore:
         commits = [self.get_commit(row["commit_hash"]) for row in rows]
         return [commit for commit in commits if commit is not None]
 
+    def get_last_scan(self) -> datetime | None:
+        """Return when the index was last written, or None if it has no commits."""
+        newest = self._conn.execute("SELECT MAX(scanned_at) FROM commits").fetchone()[0]
+        return datetime.fromisoformat(newest) if newest else None
+
     def get_known_files(self) -> set[str]:
         """Return the current path of every file that a scanned commit changed."""
         rows = self._conn.execute("SELECT files_changed FROM commits").fetchall()
