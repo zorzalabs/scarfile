@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import re
 import subprocess
+import tempfile
 from collections import Counter, defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -18,6 +19,7 @@ SymbolResolver = Callable[[str, str, str], Sequence[str]]
 
 RECORD_SEP = "\x1e"
 FIELD_SEP = "\x1f"
+_STREAM_BLOCK_SIZE = 64 * 1024
 GIT_LOG_FORMAT = "%x1e%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%b%x1f"
 
 SIGNAL_PRIORITY: tuple[str, ...] = (
@@ -338,6 +340,33 @@ def _run_git(repo_path: Path, args: list[str]) -> subprocess.CompletedProcess[st
         stdout=result.stdout.decode("utf-8", errors="replace"),
         stderr=result.stderr.decode("utf-8", errors="replace"),
     )
+
+
+def _stream_records(repo_root: Path, args: list[str]) -> Iterator[str]:
+    """Run git and yield its output between record separators, while git is still running."""
+    separator = RECORD_SEP.encode()
+    with (
+        tempfile.TemporaryFile() as errors,
+        subprocess.Popen(
+            ["git", "-C", str(repo_root), *args], stdout=subprocess.PIPE, stderr=errors
+        ) as process,
+    ):
+        assert process.stdout is not None
+        try:
+            rest = b""
+            while block := process.stdout.read(_STREAM_BLOCK_SIZE):
+                *records, rest = (rest + block).split(separator)
+                for record in records:
+                    yield record.decode("utf-8", errors="replace")
+            if rest:
+                yield rest.decode("utf-8", errors="replace")
+        except GeneratorExit:
+            process.kill()
+            raise
+        if process.wait() != 0:
+            errors.seek(0)
+            detail = errors.read().decode("utf-8", errors="replace").strip()
+            raise GitMinerError(f"git {args[0]} failed in {repo_root}: {detail}")
 
 
 def resolve_repo_root(repo_path: Path) -> Path:
@@ -835,18 +864,6 @@ def mine_repository(
             return MineResult(repo_root=repo_root, commits=[], invariants=[])
         cmd.extend(["-n", str(max_commits)])
 
-    result = _run_git(repo_root, cmd)
-    if result.returncode != 0:
-        stderr = result.stderr.strip()
-        lowered = stderr.lower()
-        if "does not have any commits yet" in lowered or "bad default revision" in lowered:
-            return MineResult(repo_root=repo_root, commits=[], invariants=[])
-        raise GitMinerError(f"git log failed in {repo_root}: {stderr}")
-
-    raw_output = result.stdout
-    if not raw_output:
-        return MineResult(repo_root=repo_root, commits=[], invariants=[])
-
     ignore = ignore or IgnoreRules()
     commits: list[MinedCommit] = []
     invariants: list[MinedInvariant] = []
@@ -856,7 +873,7 @@ def mine_repository(
 
     with GitBatch(repo_root) as batch:
         finder = _AnchorFinder(repo_root, symbol_resolver, batch)
-        for chunk in raw_output.split(RECORD_SEP):
+        for chunk in _stream_records(repo_root, cmd):
             if not chunk:
                 continue
             parts = chunk.split(FIELD_SEP, 7)
