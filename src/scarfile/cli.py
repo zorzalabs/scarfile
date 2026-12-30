@@ -49,6 +49,7 @@ from scarfile.git_miner import (
     GitMinerError,
     MineResult,
     count_commits_since,
+    find_branch_start,
     get_staged_renames,
     is_shallow,
     list_tracked_files,
@@ -262,10 +263,10 @@ def _print_how_to_review(warnings: Iterable[CheckWarning], *, staged: bool) -> N
     console.print(Text(f"If the change is safe, mark it as reviewed:\n  {command}"), soft_wrap=True)
 
 
-def _describe_index_age(repo_root: Path, store: ScarStore) -> str | None:
-    """Say which commits the index doesn't know, or return None if it knows all of them."""
+def _describe_index_age(repo_root: Path, store: ScarStore, *, head: str = "HEAD") -> str | None:
+    """Say which commits up to `head` the index doesn't know, or return None if it knows them all."""
     behind = count_commits_since(
-        repo_root, lambda commit_hash: store.get_commit(commit_hash) is not None
+        repo_root, lambda commit_hash: store.get_commit(commit_hash) is not None, head=head
     )
     if behind == 0:
         return None
@@ -274,10 +275,10 @@ def _describe_index_age(repo_root: Path, store: ScarStore) -> str | None:
     return f"it's {behind} commit{'' if behind == 1 else 's'} behind"
 
 
-def _print_index_age(repo_root: Path, db_path: Path) -> None:
+def _print_index_age(repo_root: Path, db_path: Path, *, head: str = "HEAD") -> None:
     """Say so if the index doesn't know the newest commits."""
     with ScarStore(db_path) as store:
-        missing = _describe_index_age(repo_root, store)
+        missing = _describe_index_age(repo_root, store, head=head)
     if missing is None:
         return
     err_console.print(
@@ -1094,6 +1095,10 @@ def _print_check_notes(result: CheckResult) -> None:
 
     if result.db_outdated:
         _print_outdated_index()
+    elif result.db_exists:
+        # The commits of the branch itself needn't be in the index: `check` leaves out their scars.
+        head = find_branch_start(result.repo_root, result.base) if result.base else "HEAD"
+        _print_index_age(result.repo_root, result.db_path, head=head)
     _print_orphaned_rules(result.orphaned_rules)
 
 

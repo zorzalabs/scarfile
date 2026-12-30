@@ -412,16 +412,21 @@ def list_tracked_files(repo_root: Path) -> list[str]:
     return [path for path in _run_git(repo_root, ["ls-files", "-z"]).stdout.split("\0") if path]
 
 
-def count_commits_since(repo_root: Path, is_known: Callable[[str], bool]) -> int | None:
-    """Count the commits that came after the newest known one, or return None if none is known.
+def count_commits_since(
+    repo_root: Path, is_known: Callable[[str], bool], *, head: str = "HEAD"
+) -> int | None:
+    """Count the commits up to `head` after the newest known one, or return None if none is known.
 
     Looks for it on the main line only, and not further back than 1,000 commits.
     """
-    main_line = _run_git(repo_root, ["rev-list", "--first-parent", "-n", "1000", "HEAD"])
+    main_line = _run_git(repo_root, ["rev-list", "--first-parent", "-n", "1000", head])
+    if not main_line.stdout:
+        # Without a commit, nothing can be missing.
+        return 0
     newest = next((commit for commit in main_line.stdout.split() if is_known(commit)), None)
     if newest is None:
         return None
-    count = _run_git(repo_root, ["rev-list", "--count", f"{newest}..HEAD"])
+    count = _run_git(repo_root, ["rev-list", "--count", f"{newest}..{head}"])
     return int(count.stdout) if count.returncode == 0 else None
 
 
