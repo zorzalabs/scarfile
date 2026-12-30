@@ -15,6 +15,7 @@ Check these before you upgrade, especially if a script or CI job runs scarfile.
 - Symbol names can have parentheses, such as `Gson.toJson(Object,Type)`, if a Java or Rust file uses the same name more than once. The name without them still works everywhere.
 - `check` can warn where it was silent before: pinned rules and scars now stay with a file that was renamed, before or in the same change. Rules from `explain` and the MCP tools have the new path too.
 - `check` prints more around its table: how to mark a scar as reviewed, and on stderr, pinned rules whose file or symbol is gone. The exit codes stay the same. If you read the output in a script, use the new `--format json`.
+- `scan` without `--max-commits` replaces the index instead of adding to it. Commits that a rebase dropped, or that are only on another branch, leave no scars.
 - An index from an older version has to be rebuilt with `scarfile scan`. `check`, `explain` and the MCP server say so.
 
 ### New and fixed

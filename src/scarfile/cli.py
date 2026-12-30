@@ -478,7 +478,8 @@ def _build_index(
     was_outdated = is_index_outdated(db_path)
     with ScarStore(db_path) as store:
         with store.transaction():
-            if reset or was_outdated:
+            # The whole history replaces the index, or it would keep commits that a rebase dropped.
+            if max_commits is None or reset or was_outdated:
                 store.clear()
             store.upsert_commits(commit_records)
             # A newer version may anchor or classify the same commit differently.
@@ -535,7 +536,8 @@ def scan(
         bool,
         typer.Option(
             "--reset",
-            help="Clear existing database entries before writing new scan results.",
+            help="With --max-commits, also remove what earlier scans found. A scan of the whole history "
+            "always does.",
         ),
     ] = False,
     half_life: HalfLifeOption = DEFAULT_HALF_LIFE_DAYS,
