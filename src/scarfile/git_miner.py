@@ -289,6 +289,15 @@ class MinedInvariant:
 
 
 @dataclass(frozen=True)
+class Anchor:
+    """What a commit changed in one file."""
+
+    symbol_ids: tuple[str, ...] = ()
+    # A generator wrote the file, so a fix in it says nothing about the file itself.
+    is_generated: bool = False
+
+
+@dataclass(frozen=True)
 class MineResult:
     """Output of mining a git repository."""
 
@@ -755,6 +764,36 @@ def _drop_merged_twice(
     ]
 
 
+class _AnchorFinder:
+    """Finds the symbols that commits changed, by comparing their diffs with the code."""
+
+    def __init__(self, repo_root: Path, symbol_resolver: SymbolResolver | None) -> None:
+        self._repo_root = repo_root
+        self._symbol_resolver = symbol_resolver
+        # The diffs of the commit that was asked about last.
+        self._diffs_of = ""
+        self._diffs: dict[str, str] = {}
+
+    def find(self, commit: MinedCommit, change: FileChange | None, file_path: str) -> Anchor:
+        """Return what a commit changed in a file, which is called `file_path` now."""
+        if self._symbol_resolver is None or change is None or change.status.startswith("D"):
+            return Anchor()
+        if self._diffs_of != commit.commit_hash:
+            self._diffs = get_commit_file_diffs(self._repo_root, commit.commit_hash)
+            self._diffs_of = commit.commit_hash
+        file_diff = self._diffs.get(change.path, "")
+        if not file_diff:
+            return Anchor()
+        source = get_file_at_commit(self._repo_root, commit.commit_hash, change.path)
+        if source is None:
+            return Anchor()
+        symbol_ids = self._symbol_resolver(file_path, source, file_diff)
+        return Anchor(
+            symbol_ids=tuple(dict.fromkeys(symbol_id for symbol_id in symbol_ids if symbol_id)),
+            is_generated=has_generated_header(source),
+        )
+
+
 def mine_repository(
     repo_path: str | Path,
     *,
@@ -802,6 +841,7 @@ def mine_repository(
     skipped_commits: Counter[str] = Counter()
     skipped_paths: dict[str, str] = {}
     rename_map: dict[str, str] = {}
+    finder = _AnchorFinder(repo_root, symbol_resolver)
 
     for chunk in raw_output.split(RECORD_SEP):
         if not chunk:
@@ -868,34 +908,13 @@ def mine_repository(
             if change.canonical_path and change.canonical_path not in change_by_canonical:
                 change_by_canonical[change.canonical_path] = change
 
-        file_diffs: dict[str, str] = {}
-        if symbol_resolver is not None:
-            file_diffs = get_commit_file_diffs(repo_root, commit_hash)
-
         for file_path in scar_files:
-            resolved_symbols: list[str] = []
-            if symbol_resolver is not None:
-                change = change_by_canonical.get(file_path)
-                if change is not None and not change.status.startswith("D"):
-                    file_diff = file_diffs.get(change.path, "")
-                    if file_diff:
-                        source = get_file_at_commit(repo_root, commit_hash, change.path)
-                        if (
-                            source is not None
-                            and has_generated_header(source)
-                            and ignore.decide(file_path) is None
-                        ):
-                            skipped_paths[file_path] = "generated files"
-                            continue
-                        if source is not None:
-                            seen_syms: set[str] = set()
-                            for sym_id in symbol_resolver(file_path, source, file_diff):
-                                if sym_id and sym_id not in seen_syms:
-                                    seen_syms.add(sym_id)
-                                    resolved_symbols.append(sym_id)
+            anchor = finder.find(mined_commit, change_by_canonical.get(file_path), file_path)
+            if anchor.is_generated and ignore.decide(file_path) is None:
+                skipped_paths[file_path] = "generated files"
+                continue
 
-            symbol_ids = resolved_symbols or [""]
-            for sym_id in symbol_ids:
+            for sym_id in anchor.symbol_ids or ("",):
                 invariants.append(
                     MinedInvariant(
                         file_path=file_path,
