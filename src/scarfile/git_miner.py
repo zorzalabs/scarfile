@@ -16,6 +16,7 @@ from scarfile.ignore import IgnoreRules
 from scarfile.noise import has_generated_header, is_maintenance_bot, skipped_file_kind
 
 SymbolResolver = Callable[[str, str, str], Sequence[str]]
+ProgressCallback = Callable[[int, int], None]
 
 RECORD_SEP = "\x1e"
 FIELD_SEP = "\x1f"
@@ -398,6 +399,12 @@ def resolve_repo_root(repo_path: Path) -> Path:
 def _has_commits(repo_root: Path) -> bool:
     result = _run_git(repo_root, ["rev-parse", "--verify", "--quiet", "HEAD"])
     return result.returncode == 0 and bool(result.stdout.strip())
+
+
+def _count_commits(repo_root: Path, max_commits: int | None) -> int:
+    limit = [] if max_commits is None else ["-n", str(max_commits)]
+    count = _run_git(repo_root, ["rev-list", "--count", *limit, "HEAD"])
+    return int(count.stdout) if count.returncode == 0 else 0
 
 
 def list_tracked_files(repo_root: Path) -> list[str]:
@@ -875,11 +882,13 @@ def mine_repository(
     symbol_resolver: SymbolResolver | None = None,
     ignore: IgnoreRules | None = None,
     known_anchors: Mapping[AnchorKey, Anchor] | None = None,
+    on_progress: ProgressCallback | None = None,
 ) -> MineResult:
     """Mine git log for high-signal regression, revert, workaround, and hotspot invariants.
 
     `known_anchors` are the `anchors` of an earlier result with the same resolver. The result is the
     same with or without them, because reading the log and weighing it always starts from scratch.
+    `on_progress` is called before each commit, with the number of commits done and of all commits.
     """
     repo_root = resolve_repo_root(Path(repo_path))
     if not _has_commits(repo_root):
@@ -908,6 +917,8 @@ def mine_repository(
     skipped_paths: dict[str, str] = {}
     rename_map: dict[str, str] = {}
 
+    total = _count_commits(repo_root, max_commits) if on_progress is not None else 0
+
     with GitBatch(repo_root) as batch:
         finder = _AnchorFinder(repo_root, symbol_resolver, batch, known_anchors or {})
         for chunk in _stream_records(repo_root, cmd):
@@ -919,6 +930,8 @@ def mine_repository(
             commit_hash = parts[0].strip()
             if not commit_hash:
                 continue
+            if on_progress is not None:
+                on_progress(len(commits), total)
             parents = tuple(p for p in parts[1].strip().split() if p)
             author_name = parts[2].strip()
             author_email = parts[3].strip()

@@ -21,6 +21,7 @@ Check these before you upgrade, especially if a script or CI job runs scarfile.
 ### New and fixed
 
 - `scan` is much faster. The first scan of gin takes about 4 seconds instead of 20. After that, a scan only looks at new commits and takes half a second. `--reset` reads everything again.
+- `scan` shows a progress bar while it reads the history. It's on stderr, and only in a terminal.
 - An interrupted scan leaves the old index as it was.
 - `scarfile ack` marks a scar as reviewed, with a reason. It stops blocking until that function or file changes again. Reviews are in `.scarfile/reviews.json`, so commit that file.
 - `scarfile unpin` removes a pinned rule.

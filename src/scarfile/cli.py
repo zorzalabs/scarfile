@@ -8,7 +8,8 @@ import os
 import re
 import shlex
 import sys
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -20,6 +21,7 @@ from typing import Annotated
 import typer
 from rich.console import Console
 from rich.panel import Panel
+from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn
 from rich.table import Table
 from rich.text import Text
 from typer.core import TyperGroup
@@ -429,6 +431,22 @@ class _BuiltIndex:
     scars: list[InvariantDetail]
 
 
+@contextmanager
+def _scan_progress() -> Iterator[Callable[[int, int], None]]:
+    """Show a progress bar on stderr while the history is read, if someone can see it there."""
+    with Progress(
+        TextColumn("Reading git history"),
+        BarColumn(),
+        MofNCompleteColumn(),
+        TextColumn("commits"),
+        console=err_console,
+        transient=True,
+        disable=not err_console.is_terminal,
+    ) as progress:
+        task = progress.add_task("scan", total=None)
+        yield lambda done, total: progress.update(task, completed=done, total=total)
+
+
 def _load_anchors(db_path: Path) -> dict[AnchorKey, Anchor]:
     """Return what earlier scans found out about each commit."""
     with ScarStore(db_path) as store:
@@ -454,14 +472,18 @@ def _build_index(
     db_path = db.expanduser().resolve() if db is not None else repo_root / DEFAULT_DB_RELATIVE_PATH
     was_outdated = is_index_outdated(db_path)
     can_reuse = db_path.is_file() and not was_outdated and not reset
-    result = mine_repository(
-        repo_root,
-        max_commits=max_commits,
-        hotspot_threshold=hotspot_threshold,
-        symbol_resolver=_resolve_diff_symbols,
-        ignore=IgnoreRules.load(repo_root, exclude),
-        known_anchors=_load_anchors(db_path) if can_reuse else None,
-    )
+    ignore = IgnoreRules.load(repo_root, exclude)
+    known_anchors = _load_anchors(db_path) if can_reuse else None
+    with _scan_progress() as on_progress:
+        result = mine_repository(
+            repo_root,
+            max_commits=max_commits,
+            hotspot_threshold=hotspot_threshold,
+            symbol_resolver=_resolve_diff_symbols,
+            ignore=ignore,
+            known_anchors=known_anchors,
+            on_progress=on_progress,
+        )
 
     commit_records = [
         CommitRecord(
