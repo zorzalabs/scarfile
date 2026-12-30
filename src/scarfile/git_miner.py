@@ -6,7 +6,7 @@ import re
 import subprocess
 import tempfile
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -301,6 +301,17 @@ class Anchor:
 
 
 @dataclass(frozen=True)
+class AnchorKey:
+    """Everything that decides what a commit changed in a file, apart from the resolver."""
+
+    commit_hash: str
+    # A commit at the edge of a shallow clone has none, and seems to add every file.
+    parents: tuple[str, ...]
+    old_path: str
+    file_path: str
+
+
+@dataclass(frozen=True)
 class MineResult:
     """Output of mining a git repository."""
 
@@ -312,6 +323,8 @@ class MineResult:
     skipped_files: dict[str, int] = field(default_factory=dict)
     # Old file path to the path the file has now.
     renames: dict[str, str] = field(default_factory=dict)
+    # What the symbol resolver found. Pass it to the next call, which then only looks at new commits.
+    anchors: dict[AnchorKey, Anchor] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -802,11 +815,17 @@ class _AnchorFinder:
     """Finds the symbols that commits changed, by comparing their diffs with the code."""
 
     def __init__(
-        self, repo_root: Path, symbol_resolver: SymbolResolver | None, batch: GitBatch
+        self,
+        repo_root: Path,
+        symbol_resolver: SymbolResolver | None,
+        batch: GitBatch,
+        known: Mapping[AnchorKey, Anchor],
     ) -> None:
         self._repo_root = repo_root
         self._batch = batch
         self._symbol_resolver = symbol_resolver
+        self._known = known
+        self.found: dict[AnchorKey, Anchor] = {}
         # The diffs of the commit that was asked about last.
         self._diffs_of = ""
         self._diffs: dict[str, str] = {}
@@ -815,6 +834,19 @@ class _AnchorFinder:
         """Return what a commit changed in a file, which is called `file_path` now."""
         if self._symbol_resolver is None or change is None or change.status.startswith("D"):
             return Anchor()
+        key = AnchorKey(commit.commit_hash, commit.parents, change.path, file_path)
+        anchor = self._known.get(key)
+        if anchor is None:
+            anchor = self._look(commit, change, file_path, self._symbol_resolver)
+        if anchor is None:
+            # Nothing to read. That can be a damaged repository, so the next scan tries again.
+            return Anchor()
+        self.found[key] = anchor
+        return anchor
+
+    def _look(
+        self, commit: MinedCommit, change: FileChange, file_path: str, resolver: SymbolResolver
+    ) -> Anchor | None:
         if self._diffs_of != commit.commit_hash:
             self._diffs = get_commit_file_diffs(
                 self._repo_root, commit.commit_hash, batch=self._batch
@@ -822,13 +854,13 @@ class _AnchorFinder:
             self._diffs_of = commit.commit_hash
         file_diff = self._diffs.get(change.path, "")
         if not file_diff:
-            return Anchor()
+            return None
         source = get_file_at_commit(
             self._repo_root, commit.commit_hash, change.path, batch=self._batch
         )
         if source is None:
-            return Anchor()
-        symbol_ids = self._symbol_resolver(file_path, source, file_diff)
+            return None
+        symbol_ids = resolver(file_path, source, file_diff)
         return Anchor(
             symbol_ids=tuple(dict.fromkeys(symbol_id for symbol_id in symbol_ids if symbol_id)),
             is_generated=has_generated_header(source),
@@ -842,8 +874,13 @@ def mine_repository(
     hotspot_threshold: int = 3,
     symbol_resolver: SymbolResolver | None = None,
     ignore: IgnoreRules | None = None,
+    known_anchors: Mapping[AnchorKey, Anchor] | None = None,
 ) -> MineResult:
-    """Mine git log for high-signal regression, revert, workaround, and hotspot invariants."""
+    """Mine git log for high-signal regression, revert, workaround, and hotspot invariants.
+
+    `known_anchors` are the `anchors` of an earlier result with the same resolver. The result is the
+    same with or without them, because reading the log and weighing it always starts from scratch.
+    """
     repo_root = resolve_repo_root(Path(repo_path))
     if not _has_commits(repo_root):
         return MineResult(repo_root=repo_root, commits=[], invariants=[])
@@ -872,7 +909,7 @@ def mine_repository(
     rename_map: dict[str, str] = {}
 
     with GitBatch(repo_root) as batch:
-        finder = _AnchorFinder(repo_root, symbol_resolver, batch)
+        finder = _AnchorFinder(repo_root, symbol_resolver, batch, known_anchors or {})
         for chunk in _stream_records(repo_root, cmd):
             if not chunk:
                 continue
@@ -997,4 +1034,5 @@ def mine_repository(
         skipped_commits=dict(skipped_commits.most_common()),
         skipped_files=dict(Counter(skipped_paths.values()).most_common()),
         renames={old: new for old, new in rename_map.items() if old != new},
+        anchors=finder.found,
     )

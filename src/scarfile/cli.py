@@ -42,6 +42,8 @@ from scarfile.explain import (
 from scarfile.explain_json import commit_to_dict, report_to_dict
 from scarfile.explain_view import SIGNAL_STYLES, render_commit, render_report
 from scarfile.git_miner import (
+    Anchor,
+    AnchorKey,
     GitMinerError,
     MineResult,
     count_commits_since,
@@ -70,6 +72,7 @@ from scarfile.scar_diff import scar_diff
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
     DEFAULT_RULES_RELATIVE_PATH,
+    AnchorRecord,
     BrokenFileError,
     CommitRecord,
     InvariantDetail,
@@ -426,6 +429,17 @@ class _BuiltIndex:
     scars: list[InvariantDetail]
 
 
+def _load_anchors(db_path: Path) -> dict[AnchorKey, Anchor]:
+    """Return what earlier scans found out about each commit."""
+    with ScarStore(db_path) as store:
+        return {
+            AnchorKey(
+                record.commit_hash, tuple(record.parents.split()), record.old_path, record.file_path
+            ): Anchor(record.symbol_ids, record.is_generated)
+            for record in store.get_anchors()
+        }
+
+
 def _build_index(
     repo: Path,
     db: Path | None,
@@ -436,17 +450,17 @@ def _build_index(
     reset: bool = False,
 ) -> _BuiltIndex:
     """Mine the git history and write it to the index."""
+    repo_root = resolve_repo_root(repo)
+    db_path = db.expanduser().resolve() if db is not None else repo_root / DEFAULT_DB_RELATIVE_PATH
+    was_outdated = is_index_outdated(db_path)
+    can_reuse = db_path.is_file() and not was_outdated and not reset
     result = mine_repository(
-        repo,
+        repo_root,
         max_commits=max_commits,
         hotspot_threshold=hotspot_threshold,
         symbol_resolver=_resolve_diff_symbols,
-        ignore=IgnoreRules.load(resolve_repo_root(repo), exclude),
-    )
-    db_path = (
-        db.expanduser().resolve()
-        if db is not None
-        else result.repo_root / DEFAULT_DB_RELATIVE_PATH
+        ignore=IgnoreRules.load(repo_root, exclude),
+        known_anchors=_load_anchors(db_path) if can_reuse else None,
     )
 
     commit_records = [
@@ -475,7 +489,18 @@ def _build_index(
         for inv in result.invariants
     ]
 
-    was_outdated = is_index_outdated(db_path)
+    anchor_records = [
+        AnchorRecord(
+            commit_hash=key.commit_hash,
+            parents=" ".join(key.parents),
+            old_path=key.old_path,
+            file_path=key.file_path,
+            symbol_ids=anchor.symbol_ids,
+            is_generated=anchor.is_generated,
+        )
+        for key, anchor in result.anchors.items()
+    ]
+
     with ScarStore(db_path) as store:
         with store.transaction():
             # The whole history replaces the index, or it would keep commits that a rebase dropped.
@@ -486,6 +511,7 @@ def _build_index(
             store.delete_invariants_for_commits(commit.commit_hash for commit in commit_records)
             store.upsert_invariants(invariant_records)
             store.upsert_renames(result.renames)
+            store.upsert_anchors(anchor_records)
         stats = store.get_stats()
         scars = store.get_all_invariants()
     return _BuiltIndex(result, db_path, was_outdated, stats, scars)
@@ -536,8 +562,7 @@ def scan(
         bool,
         typer.Option(
             "--reset",
-            help="With --max-commits, also remove what earlier scans found. A scan of the whole history "
-            "always does.",
+            help="Start from an empty index and read every commit again, not only the new ones.",
         ),
     ] = False,
     half_life: HalfLifeOption = DEFAULT_HALF_LIFE_DAYS,
