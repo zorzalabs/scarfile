@@ -3,20 +3,23 @@
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 from types import TracebackType
 from typing import IO, Self
 
 
 class GitBatch:
-    """Reads files from a repository through one `git cat-file --batch` process.
+    """Reads files and diffs from a repository through one git process for each.
 
-    The process starts with the first question and stops at the end of the `with` block.
+    A process starts with the first question and stops at the end of the `with` block. If git gives up
+    on a damaged object, that question has no answer, and the next one starts a new process.
     """
 
     def __init__(self, repo_root: Path) -> None:
         self._repo_root = repo_root
         self._blobs: subprocess.Popen[bytes] | None = None
+        self._diffs: subprocess.Popen[bytes] | None = None
 
     def __enter__(self) -> Self:
         return self
@@ -31,9 +34,10 @@ class GitBatch:
 
     def close(self) -> None:
         """Stop the git processes."""
-        if self._blobs is not None:
-            _stop(self._blobs)
-            self._blobs = None
+        for process in (self._blobs, self._diffs):
+            if process is not None:
+                _stop(process)
+        self._blobs = self._diffs = None
 
     def read_file(self, commit_hash: str, file_path: str) -> bytes | None:
         """Return a file as it was in a commit, or None if the commit doesn't have it."""
@@ -52,12 +56,39 @@ class GitBatch:
         _ask(self._blobs, name)
         output = _stdout(self._blobs)
         # "<hash> <type> <size>", or for example "<name> missing", where the name can have spaces.
-        header = output.readline().rstrip(b"\n").split(b" ")
+        answer = output.readline()
+        if not answer:
+            _stop(self._blobs)
+            self._blobs = None
+        header = answer.rstrip(b"\n").split(b" ")
         if len(header) != 3 or not header[2].isdigit():
             return None
         content = output.read(int(header[2]))
         output.read(1)
         return content if header[1] == b"blob" else None
+
+    def read_diff(self, commit_hash: str, options: Sequence[str]) -> bytes:
+        """Return what a commit changed. A merge is compared with its first parent.
+
+        The options have to be the same for every question, because the process keeps the first ones.
+        """
+        if self._diffs is None:
+            self._diffs = self._start(
+                ["diff-tree", "--stdin", "-r", "-p", "--root", "--diff-merges=first-parent"]
+                + ["--format=", *options]
+            )
+        # git repeats a line that isn't a commit, which shows where the diff ends. No line of a diff
+        # can look like it: they start with a sign, a space or one of git's own keywords.
+        end = f"end of {commit_hash}"
+        _ask(self._diffs, f"{commit_hash}\n{end}")
+        lines: list[bytes] = []
+        for line in _stdout(self._diffs):
+            if line.rstrip(b"\n") == end.encode():
+                return b"".join(lines)
+            lines.append(line)
+        _stop(self._diffs)
+        self._diffs = None
+        return b""
 
     def _start(self, args: list[str]) -> subprocess.Popen[bytes]:
         return subprocess.Popen(

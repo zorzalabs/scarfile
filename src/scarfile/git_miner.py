@@ -565,24 +565,19 @@ def is_in_git(repo_root: Path, file_path: str, commit: str = "") -> bool:
 
 
 def get_commit_file_diffs(
-    repo_root: Path, commit_hash: str, *, context_lines: int = 0
+    repo_root: Path, commit_hash: str, *, context_lines: int = 0, batch: GitBatch | None = None
 ) -> dict[str, str]:
-    """Return per-file unified diffs for a single commit (handles root and merge commits)."""
-    result = _run_git(
-        repo_root,
-        [
-            "show",
-            *_DIFF_OPTIONS,
-            f"--unified={context_lines}",
-            "--root",
-            "--format=",
-            "--diff-merges=first-parent",
-            commit_hash,
-        ],
-    )
-    if result.returncode != 0 or not result.stdout:
-        return {}
-    return _split_diff_by_file(result.stdout)
+    """Return per-file unified diffs for a single commit (handles root and merge commits).
+
+    `commit_hash` has to be a full hash. A `batch` always needs the same `context_lines`.
+    """
+    options = [*_DIFF_OPTIONS, f"--unified={context_lines}"]
+    if batch is None:
+        with GitBatch(repo_root) as single:
+            diff = single.read_diff(commit_hash, options)
+    else:
+        diff = batch.read_diff(commit_hash, options)
+    return _split_diff_by_file(diff.decode("utf-8", errors="replace"))
 
 
 def is_shallow(repo_root: Path) -> bool:
@@ -792,7 +787,9 @@ class _AnchorFinder:
         if self._symbol_resolver is None or change is None or change.status.startswith("D"):
             return Anchor()
         if self._diffs_of != commit.commit_hash:
-            self._diffs = get_commit_file_diffs(self._repo_root, commit.commit_hash)
+            self._diffs = get_commit_file_diffs(
+                self._repo_root, commit.commit_hash, batch=self._batch
+            )
             self._diffs_of = commit.commit_hash
         file_diff = self._diffs.get(change.path, "")
         if not file_diff:

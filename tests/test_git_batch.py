@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 import pytest
-from git_helpers import commit_file, commit_files, init_repo
+from git_helpers import commit_file, commit_files, git, init_repo
 
 from scarfile.git_batch import GitBatch
 
@@ -49,3 +49,69 @@ def test_can_be_closed_without_a_question_or_twice(tmp_path: Path) -> None:
     batch = GitBatch(repo)
     batch.close()
     batch.close()
+
+
+def test_reads_the_diff_of_each_commit(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path / "repo")
+    first = commit_file(repo, "app.py", "one\n", "Add app")
+    second = commit_file(repo, "app.py", "two\n", "Change app")
+
+    with GitBatch(repo) as batch:
+        diff = batch.read_diff(second, ["--unified=0"])
+        assert b"-one\n+two\n" in diff
+        root_diff = batch.read_diff(first, ["--unified=0"])
+        assert b"+one\n" in root_diff
+        assert b"two" not in root_diff
+        assert batch.read_diff("0" * 40, ["--unified=0"]) == b""
+        assert batch.read_diff(second, ["--unified=0"]) == diff
+
+
+def test_an_empty_commit_has_an_empty_diff(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path / "repo")
+    commit_file(repo, "app.py", "one\n", "Add app")
+    git(repo, "commit", "--allow-empty", "-m", "Nothing")
+
+    with GitBatch(repo) as batch:
+        assert batch.read_diff(git(repo, "rev-parse", "HEAD"), []) == b""
+
+
+def test_the_diff_of_a_merge_is_what_it_brought_in(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path / "repo")
+    commit_file(repo, "app.py", "one\n", "Add app")
+    git(repo, "switch", "-c", "topic")
+    commit_file(repo, "topic.py", "topic\n", "Add topic")
+    git(repo, "switch", "main")
+    commit_file(repo, "main.py", "main\n", "Add main")
+    git(repo, "merge", "--no-ff", "-m", "Merge topic", "topic")
+
+    with GitBatch(repo) as batch:
+        diff = batch.read_diff(git(repo, "rev-parse", "HEAD"), ["--unified=0"])
+    assert b"topic.py" in diff
+    assert b"main.py" not in diff
+
+
+def test_a_diff_that_contains_the_end_marker_is_read_to_the_end(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path / "repo")
+    first = commit_file(repo, "app.py", "one\n", "Add app")
+    commit = commit_file(repo, "app.py", f"end of {first}\nend of\n", "Change app")
+
+    with GitBatch(repo) as batch:
+        assert batch.read_diff(commit, ["--unified=0"]).endswith(b"+end of\n")
+
+
+def test_goes_on_after_a_damaged_object(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path / "repo")
+    commit_file(repo, "app.py", "one\n", "Add app")
+    damaged = commit_file(repo, "app.py", "two\n", "Change app")
+    commit_file(repo, "app.py", "three\n", "Change app again")
+    good = commit_file(repo, "app.py", "four\n", "Change app a third time")
+    blob = git(repo, "rev-parse", f"{damaged}:app.py")
+    path = repo / ".git" / "objects" / blob[:2] / blob[2:]
+    path.chmod(0o644)
+    path.write_bytes(b"not an object")
+
+    with GitBatch(repo) as batch:
+        assert batch.read_diff(damaged, ["--unified=0"]) == b""
+        assert b"+four\n" in batch.read_diff(good, ["--unified=0"])
+        assert batch.read_file(damaged, "app.py") is None
+        assert batch.read_file(good, "app.py") == b"four\n"
