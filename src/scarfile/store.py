@@ -6,8 +6,8 @@ import json
 import re
 import sqlite3
 import uuid
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import closing
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -387,9 +387,20 @@ class ScarStore:
             if is_new:
                 self._mark_up_to_date()
 
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Write everything in the `with` block at once, or nothing if it doesn't get to the end."""
+        if self._conn.in_transaction:
+            # Part of a larger one, which decides.
+            yield
+            return
+        with self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            yield
+
     def clear(self) -> None:
         """Remove all stored invariants and commits."""
-        with self._conn:
+        with self.transaction():
             self._conn.execute("DELETE FROM invariants;")
             self._conn.execute("DELETE FROM commits;")
             self._conn.execute("DELETE FROM renames;")
@@ -417,7 +428,7 @@ class ScarStore:
         ]
         if not rows:
             return 0
-        with self._conn:
+        with self.transaction():
             self._conn.executemany(
                 """
                 INSERT INTO commits (
@@ -467,7 +478,7 @@ class ScarStore:
         ]
         if not rows:
             return 0
-        with self._conn:
+        with self.transaction():
             self._conn.executemany(
                 """
                 INSERT INTO invariants (
@@ -491,7 +502,7 @@ class ScarStore:
 
     def delete_invariants_for_commits(self, commit_hashes: Iterable[str]) -> None:
         """Remove every invariant mined from the given commits."""
-        with self._conn:
+        with self.transaction():
             self._conn.executemany(
                 "DELETE FROM invariants WHERE commit_hash = ?",
                 [(commit_hash,) for commit_hash in commit_hashes],
@@ -503,7 +514,7 @@ class ScarStore:
 
     def upsert_renames(self, renames: Mapping[str, str]) -> None:
         """Remember the current path of every renamed file, by its old path."""
-        with self._conn:
+        with self.transaction():
             self._conn.executemany(
                 "INSERT OR REPLACE INTO renames (old_path, new_path) VALUES (?, ?)",
                 [

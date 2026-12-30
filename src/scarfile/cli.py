@@ -477,13 +477,14 @@ def _build_index(
 
     was_outdated = is_index_outdated(db_path)
     with ScarStore(db_path) as store:
-        if reset or was_outdated:
-            store.clear()
-        store.upsert_commits(commit_records)
-        # A newer version may anchor or classify the same commit differently.
-        store.delete_invariants_for_commits(commit.commit_hash for commit in commit_records)
-        store.upsert_invariants(invariant_records)
-        store.upsert_renames(result.renames)
+        with store.transaction():
+            if reset or was_outdated:
+                store.clear()
+            store.upsert_commits(commit_records)
+            # A newer version may anchor or classify the same commit differently.
+            store.delete_invariants_for_commits(commit.commit_hash for commit in commit_records)
+            store.upsert_invariants(invariant_records)
+            store.upsert_renames(result.renames)
         stats = store.get_stats()
         scars = store.get_all_invariants()
     return _BuiltIndex(result, db_path, was_outdated, stats, scars)
