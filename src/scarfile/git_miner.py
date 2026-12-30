@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from scarfile.diff_text import split_files
+from scarfile.git_batch import GitBatch
 from scarfile.ignore import IgnoreRules
 from scarfile.noise import has_generated_header, is_maintenance_bot, skipped_file_kind
 
@@ -530,13 +531,22 @@ def _split_diff_by_file(raw_diff: str) -> dict[str, str]:
     }
 
 
-def get_file_at_commit(repo_root: Path, commit_hash: str, file_path: str) -> str | None:
-    """Return file contents at `<commit_hash>:<file_path>`, or None if unavailable/binary."""
+def get_file_at_commit(
+    repo_root: Path, commit_hash: str, file_path: str, *, batch: GitBatch | None = None
+) -> str | None:
+    """Return file contents at `<commit_hash>:<file_path>`, or None if unavailable/binary.
+
+    To read many files, pass a `batch`: it asks one git process instead of starting one per file.
+    """
     norm = _normalize_git_path(file_path)
-    result = _run_git(repo_root, ["show", f"{commit_hash}:{norm}"])
-    if result.returncode != 0 or "\x00" in result.stdout:
+    if batch is None:
+        with GitBatch(repo_root) as single:
+            content = single.read_file(commit_hash, norm)
+    else:
+        content = batch.read_file(commit_hash, norm)
+    if content is None or b"\x00" in content:
         return None
-    return result.stdout
+    return content.decode("utf-8", errors="replace")
 
 
 def get_staged_file(repo_root: Path, file_path: str) -> str | None:
@@ -767,8 +777,11 @@ def _drop_merged_twice(
 class _AnchorFinder:
     """Finds the symbols that commits changed, by comparing their diffs with the code."""
 
-    def __init__(self, repo_root: Path, symbol_resolver: SymbolResolver | None) -> None:
+    def __init__(
+        self, repo_root: Path, symbol_resolver: SymbolResolver | None, batch: GitBatch
+    ) -> None:
         self._repo_root = repo_root
+        self._batch = batch
         self._symbol_resolver = symbol_resolver
         # The diffs of the commit that was asked about last.
         self._diffs_of = ""
@@ -784,7 +797,9 @@ class _AnchorFinder:
         file_diff = self._diffs.get(change.path, "")
         if not file_diff:
             return Anchor()
-        source = get_file_at_commit(self._repo_root, commit.commit_hash, change.path)
+        source = get_file_at_commit(
+            self._repo_root, commit.commit_hash, change.path, batch=self._batch
+        )
         if source is None:
             return Anchor()
         symbol_ids = self._symbol_resolver(file_path, source, file_diff)
@@ -841,91 +856,92 @@ def mine_repository(
     skipped_commits: Counter[str] = Counter()
     skipped_paths: dict[str, str] = {}
     rename_map: dict[str, str] = {}
-    finder = _AnchorFinder(repo_root, symbol_resolver)
 
-    for chunk in raw_output.split(RECORD_SEP):
-        if not chunk:
-            continue
-        parts = chunk.split(FIELD_SEP, 7)
-        if len(parts) < 8:
-            continue
-        commit_hash = parts[0].strip()
-        if not commit_hash:
-            continue
-        parents = tuple(p for p in parts[1].strip().split() if p)
-        author_name = parts[2].strip()
-        author_email = parts[3].strip()
-        authored_at = parts[4].strip()
-        subject = parts[5].strip()
-        body = parts[6].strip()
-        raw_files_section = parts[7]
+    with GitBatch(repo_root) as batch:
+        finder = _AnchorFinder(repo_root, symbol_resolver, batch)
+        for chunk in raw_output.split(RECORD_SEP):
+            if not chunk:
+                continue
+            parts = chunk.split(FIELD_SEP, 7)
+            if len(parts) < 8:
+                continue
+            commit_hash = parts[0].strip()
+            if not commit_hash:
+                continue
+            parents = tuple(p for p in parts[1].strip().split() if p)
+            author_name = parts[2].strip()
+            author_email = parts[3].strip()
+            authored_at = parts[4].strip()
+            subject = parts[5].strip()
+            body = parts[6].strip()
+            raw_files_section = parts[7]
 
-        is_merge = len(parents) > 1
-        changes, canonical_files = _parse_name_status_z(raw_files_section, rename_map)
-        classification = classify_commit_message(subject, body)
+            is_merge = len(parents) > 1
+            changes, canonical_files = _parse_name_status_z(raw_files_section, rename_map)
+            classification = classify_commit_message(subject, body)
 
-        mined_commit = MinedCommit(
-            commit_hash=commit_hash,
-            parents=parents,
-            author_name=author_name,
-            author_email=author_email,
-            authored_at=authored_at,
-            subject=subject,
-            body=body,
-            is_merge=is_merge,
-            changes=changes,
-            canonical_files=canonical_files,
-            matched_signals=classification.matched_signals,
-            issue_refs=classification.issue_refs,
-        )
-        commits.append(mined_commit)
+            mined_commit = MinedCommit(
+                commit_hash=commit_hash,
+                parents=parents,
+                author_name=author_name,
+                author_email=author_email,
+                authored_at=authored_at,
+                subject=subject,
+                body=body,
+                is_merge=is_merge,
+                changes=changes,
+                canonical_files=canonical_files,
+                matched_signals=classification.matched_signals,
+                issue_refs=classification.issue_refs,
+            )
+            commits.append(mined_commit)
 
-        if is_maintenance_bot(author_name, author_email):
-            skipped_commits["bots"] += 1
-            continue
-
-        if classification.primary_signal is None or not canonical_files:
-            continue
-
-        scar_files: list[str] = []
-        for file_path in canonical_files:
-            reason = _skip_reason(file_path, ignore)
-            if reason is None:
-                scar_files.append(file_path)
-            else:
-                skipped_paths[file_path] = reason
-        if not scar_files:
-            continue
-        if is_noise_commit(subject, body, scar_files, classification):
-            skipped_commits["docs, typing or formatting"] += 1
-            continue
-
-        summary = _build_invariant_summary(subject, classification)
-
-        # Map each canonical path to its FileChange at this commit for AST anchoring.
-        change_by_canonical: dict[str, FileChange] = {}
-        for change in changes:
-            if change.canonical_path and change.canonical_path not in change_by_canonical:
-                change_by_canonical[change.canonical_path] = change
-
-        for file_path in scar_files:
-            anchor = finder.find(mined_commit, change_by_canonical.get(file_path), file_path)
-            if anchor.is_generated and ignore.decide(file_path) is None:
-                skipped_paths[file_path] = "generated files"
+            if is_maintenance_bot(author_name, author_email):
+                skipped_commits["bots"] += 1
                 continue
 
-            for sym_id in anchor.symbol_ids or ("",):
-                invariants.append(
-                    MinedInvariant(
-                        file_path=file_path,
-                        commit_hash=commit_hash,
-                        signal_type=classification.primary_signal,
-                        confidence=classification.confidence,
-                        summary=summary,
-                        created_at=authored_at,
-                        symbol_id=sym_id,
+            if classification.primary_signal is None or not canonical_files:
+                continue
+
+            scar_files: list[str] = []
+            for file_path in canonical_files:
+                reason = _skip_reason(file_path, ignore)
+                if reason is None:
+                    scar_files.append(file_path)
+                else:
+                    skipped_paths[file_path] = reason
+            if not scar_files:
+                continue
+            if is_noise_commit(subject, body, scar_files, classification):
+                skipped_commits["docs, typing or formatting"] += 1
+                continue
+
+            summary = _build_invariant_summary(subject, classification)
+
+            # Map each canonical path to its FileChange at this commit for AST anchoring.
+            change_by_canonical: dict[str, FileChange] = {}
+            for change in changes:
+                if change.canonical_path and change.canonical_path not in change_by_canonical:
+                    change_by_canonical[change.canonical_path] = change
+
+            for file_path in scar_files:
+                anchor = finder.find(mined_commit, change_by_canonical.get(file_path), file_path)
+                if anchor.is_generated and ignore.decide(file_path) is None:
+                    skipped_paths[file_path] = "generated files"
+                    continue
+
+                for sym_id in anchor.symbol_ids or ("",):
+                    invariants.append(
+                        MinedInvariant(
+                            file_path=file_path,
+                            commit_hash=commit_hash,
+                            signal_type=classification.primary_signal,
+                            confidence=classification.confidence,
+                            summary=summary,
+                            created_at=authored_at,
+                            symbol_id=sym_id,
+                        )
                     )
-                )
 
     invariants = _drop_merged_twice(invariants, commits)
 
