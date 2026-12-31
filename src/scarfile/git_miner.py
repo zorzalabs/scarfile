@@ -675,6 +675,12 @@ def get_working_tree_diff(repo_root: Path, *, staged: bool = False) -> str:
     return _run_diff(repo_root, ["--cached"] if staged else [])
 
 
+def get_uncommitted_diff(repo_root: Path) -> str:
+    """Return the `-U0` diff of everything that isn't committed yet, staged or not."""
+    # Without a commit there is no HEAD, and nothing that could have broken before.
+    return _run_diff(repo_root, ["HEAD"]) if _has_commits(repo_root) else ""
+
+
 def _run_diff(repo_root: Path, args: list[str]) -> str:
     result = _run_git(repo_root, ["diff", *_DIFF_OPTIONS, *args])
     if result.returncode != 0:

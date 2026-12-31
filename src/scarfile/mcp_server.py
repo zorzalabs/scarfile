@@ -17,7 +17,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from scarfile.checker import check_repository, parse_unified_diff
-from scarfile.git_miner import GitMinerError, resolve_repo_root
+from scarfile.git_miner import GitMinerError, get_uncommitted_diff, resolve_repo_root
 from scarfile.pinned_rules import follow_renames
 from scarfile.ranking import SEVERITY_RANK, rank_scars, severity_of
 from scarfile.store import (
@@ -303,26 +303,33 @@ def check_symbol_invariants(
 
 @mcp.tool(annotations=_READ_ONLY_ANNOTATIONS)
 def check_diff_risk(
-    diff_text: str,
+    diff_text: str | None = None,
+    staged: bool = False,
     repo_path: str = ".",
 ) -> dict[str, Any]:
-    """Analyze a unified git diff against AST-anchored scars and pinned invariant rules.
+    """Check uncommitted changes, or a diff, against AST-anchored scars and pinned invariant rules.
 
-    Call this tool before committing or finalizing changes to verify whether your diff
-    modifies any fragile symbols or files with historical regressions, reverts, or pinned
+    Call this tool without a diff before committing or finalizing changes to verify whether they
+    modify any fragile symbols or files with historical regressions, reverts, or pinned
     rules. Pinned rules come first, then scars by how serious, recent and repeated they are.
     Scars that a person marked as reviewed for this version of the code are only counted.
 
     Args:
-        diff_text: Unified diff text (e.g. output of `git diff` or a proposed patch).
+        diff_text: Unified diff text, such as a proposed patch. Leave it out to check everything in
+            the repository that isn't committed yet.
+        staged: Without a diff, check only what is staged for the next commit.
         repo_path: Path to the target git repository (defaults to current working directory).
     """
     ctx = _resolve_repo_context(repo_path)
-    for path in parse_unified_diff(diff_text):
+    if diff_text is not None and staged:
+        raise ToolError("Pass either diff_text or staged, not both.")
+    for path in parse_unified_diff(diff_text or ""):
         _path_in_repo(path, ctx.repo_root)
     try:
+        if diff_text is None and not staged:
+            diff_text = get_uncommitted_diff(ctx.repo_root)
         with _reading_index():
-            result = check_repository(ctx.repo_root, diff_text=diff_text)
+            result = check_repository(ctx.repo_root, staged=staged, diff_text=diff_text)
     except (BrokenFileError, GitMinerError) as exc:
         raise ToolError(str(exc)) from exc
 
