@@ -177,7 +177,7 @@ def test_mcp_stdio_list_tools_and_all_three_tools_on_scanned_repo(tmp_path: Path
                 )
             )
             assert risk_res["scanned"] is True
-            assert risk_res["risk_level"] == "critical"
+            assert risk_res["risk_level"] == "high"
             assert risk_res["warning_count"] == 4
             warnings = risk_res["warnings"]
             assert [w["severity"] for w in warnings] == ["critical", "high", "medium", "low"]

@@ -29,7 +29,9 @@ from scarfile.pinned_rules import follow_renames, moved_symbol_id
 from scarfile.ranking import (
     DEFAULT_HALF_LIFE_DAYS,
     SEVERITY_RANK,
+    FragileSpot,
     rank_scars,
+    rank_spots,
     severity_of,
 )
 from scarfile.reviews import DEFAULT_REVIEWS_RELATIVE_PATH, ReviewStore, fingerprint
@@ -96,6 +98,13 @@ class CheckResult:
     orphaned_rules: tuple[PinnedRule, ...] = ()
     # Scars the change touches, but someone has reviewed for exactly this version of the code.
     reviewed: tuple[CheckWarning, ...] = ()
+    # The scars behind the warnings, grouped by place, most fragile first.
+    spots: tuple[FragileSpot, ...] = ()
+
+    @property
+    def risk(self) -> str | None:
+        """Return the risk of the most fragile place, as in `explain`, or None if nothing broke."""
+        return self.spots[0].risk if self.spots else None
 
     @property
     def has_warnings(self) -> bool:
@@ -323,6 +332,7 @@ def check_repository(
             store.close()
 
     reviewed: list[CheckWarning] = []
+    open_scars: list[InvariantDetail] = []
     for scar in rank_scars(details, half_life_days=half_life_days):
         inv = scar.detail.invariant
         # A fix on this branch is part of the change, not something the change could break.
@@ -338,6 +348,8 @@ def check_repository(
             and changed.source is not None
             and review == fingerprint(changed.source, inv.file_path, inv.symbol_id)
         )
+        if not is_reviewed:
+            open_scars.append(scar.detail)
         (reviewed if is_reviewed else warnings).append(
             CheckWarning(
                 kind="invariant",
@@ -366,4 +378,5 @@ def check_repository(
         db_outdated=db_outdated,
         orphaned_rules=tuple(orphaned_rules),
         reviewed=tuple(reviewed),
+        spots=tuple(rank_spots(open_scars, half_life_days=half_life_days)),
     )

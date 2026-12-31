@@ -19,7 +19,7 @@ from mcp.types import ToolAnnotations
 from scarfile.checker import check_repository, parse_unified_diff
 from scarfile.git_miner import GitMinerError, get_uncommitted_diff, resolve_repo_root
 from scarfile.pinned_rules import follow_renames
-from scarfile.ranking import SEVERITY_RANK, rank_scars, severity_of
+from scarfile.ranking import rank_scars, severity_of
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
     DEFAULT_RULES_RELATIVE_PATH,
@@ -312,6 +312,8 @@ def check_diff_risk(
     Call this tool without a diff before committing or finalizing changes to verify whether they
     modify any fragile symbols or files with historical regressions, reverts, or pinned
     rules. Pinned rules come first, then scars by how serious, recent and repeated they are.
+    `risk_level` rates the scars of the most fragile place you change: high, medium, low or none.
+    It doesn't cover pinned rules, which always apply.
     Scars that a person marked as reviewed for this version of the code are only counted.
 
     Args:
@@ -349,17 +351,12 @@ def check_diff_risk(
         }
         for warning in result.warnings
     ]
-    highest_severity = max(
-        (warning.severity for warning in result.warnings),
-        key=SEVERITY_RANK.__getitem__,
-        default="none",
-    )
 
     return {
         "repo_root": str(ctx.repo_root),
         "scanned": ctx.db_exists,
         "has_rules": ctx.rules_exists,
-        "risk_level": highest_severity,
+        "risk_level": result.risk or "none",
         "modified_files": [
             {
                 "file_path": target.file_path,

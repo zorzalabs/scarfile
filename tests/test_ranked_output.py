@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -104,10 +105,20 @@ def test_mcp_tools_return_the_most_important_scar_first(repo: Path) -> None:
         assert [scar["signal_type"] for scar in scars] == ["bugfix", "revert"]
 
 
-def test_risk_level_is_the_worst_severity_not_the_first(repo: Path) -> None:
-    diff = git(repo, "diff") + "\n"
+def test_risk_level_is_what_explain_says_about_the_most_fragile_place(repo: Path) -> None:
+    def explained(symbol: str) -> str:
+        args = ["explain", f"app.py::{symbol}", "--format", "json", "--repo", str(repo)]
+        return json.loads(CliRunner().invoke(app, args).stdout)["risk"]
 
-    assert check_diff_risk(diff, repo_path=str(repo))["risk_level"] == "high"
+    assert [explained("load"), explained("save")] == ["low", "low"]
+    assert check_diff_risk(repo_path=str(repo))["risk_level"] == "low"
+
+    commit_days_ago(repo, {"app.py": SOURCE}, 'Revert "ignore case"', 1)
+    CliRunner().invoke(app, ["scan", str(repo)])
+    (repo / "app.py").write_text(SOURCE.replace("return", "return  "), encoding="utf-8")
+
+    assert explained("save") == "high"
+    assert check_diff_risk(repo_path=str(repo))["risk_level"] == "high"
 
 
 def test_diff_with_a_leading_dot_in_its_paths_still_finds_scars(repo: Path) -> None:
