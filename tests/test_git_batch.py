@@ -11,8 +11,15 @@ from git_helpers import commit_file, commit_files, git, init_repo
 from scarfile.git_batch import GitBatch
 
 
-def test_reads_files_as_they_were_in_each_commit(tmp_path: Path) -> None:
+def _repo(tmp_path: Path) -> Path:
+    """Create a repository that stores plain "\\n", also for files written on Windows."""
     repo = init_repo(tmp_path / "repo")
+    git(repo, "config", "core.autocrlf", "input")
+    return repo
+
+
+def test_reads_files_as_they_were_in_each_commit(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
     first = commit_file(repo, "app.py", "one\n", "Add app")
     second = commit_file(repo, "app.py", "two\ntwo\n", "Change app")
 
@@ -22,7 +29,7 @@ def test_reads_files_as_they_were_in_each_commit(tmp_path: Path) -> None:
 
 
 def test_a_missing_file_does_not_disturb_the_next_answer(tmp_path: Path) -> None:
-    repo = init_repo(tmp_path / "repo")
+    repo = _repo(tmp_path)
     commit = commit_files(repo, {"a b.py": "spaces\n", "empty.py": "", "src/x.py": "x"}, "Add files")
 
     with GitBatch(repo) as batch:
@@ -36,7 +43,7 @@ def test_a_missing_file_does_not_disturb_the_next_answer(tmp_path: Path) -> None
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows has no line breaks in file names")
 def test_reads_a_file_with_a_line_break_in_its_name(tmp_path: Path) -> None:
-    repo = init_repo(tmp_path / "repo")
+    repo = _repo(tmp_path)
     commit = commit_files(repo, {"odd\nname.py": "odd\n", "app.py": "app\n"}, "Add files")
 
     with GitBatch(repo) as batch:
@@ -45,14 +52,14 @@ def test_reads_a_file_with_a_line_break_in_its_name(tmp_path: Path) -> None:
 
 
 def test_can_be_closed_without_a_question_or_twice(tmp_path: Path) -> None:
-    repo = init_repo(tmp_path / "repo")
+    repo = _repo(tmp_path)
     batch = GitBatch(repo)
     batch.close()
     batch.close()
 
 
 def test_reads_the_diff_of_each_commit(tmp_path: Path) -> None:
-    repo = init_repo(tmp_path / "repo")
+    repo = _repo(tmp_path)
     first = commit_file(repo, "app.py", "one\n", "Add app")
     second = commit_file(repo, "app.py", "two\n", "Change app")
 
@@ -67,7 +74,7 @@ def test_reads_the_diff_of_each_commit(tmp_path: Path) -> None:
 
 
 def test_an_empty_commit_has_an_empty_diff(tmp_path: Path) -> None:
-    repo = init_repo(tmp_path / "repo")
+    repo = _repo(tmp_path)
     commit_file(repo, "app.py", "one\n", "Add app")
     git(repo, "commit", "--allow-empty", "-m", "Nothing")
 
@@ -76,7 +83,7 @@ def test_an_empty_commit_has_an_empty_diff(tmp_path: Path) -> None:
 
 
 def test_the_diff_of_a_merge_is_what_it_brought_in(tmp_path: Path) -> None:
-    repo = init_repo(tmp_path / "repo")
+    repo = _repo(tmp_path)
     commit_file(repo, "app.py", "one\n", "Add app")
     git(repo, "switch", "-c", "topic")
     commit_file(repo, "topic.py", "topic\n", "Add topic")
@@ -91,7 +98,7 @@ def test_the_diff_of_a_merge_is_what_it_brought_in(tmp_path: Path) -> None:
 
 
 def test_a_diff_that_contains_the_end_marker_is_read_to_the_end(tmp_path: Path) -> None:
-    repo = init_repo(tmp_path / "repo")
+    repo = _repo(tmp_path)
     first = commit_file(repo, "app.py", "one\n", "Add app")
     commit = commit_file(repo, "app.py", f"end of {first}\nend of\n", "Change app")
 
@@ -100,7 +107,7 @@ def test_a_diff_that_contains_the_end_marker_is_read_to_the_end(tmp_path: Path) 
 
 
 def test_goes_on_after_a_damaged_object(tmp_path: Path) -> None:
-    repo = init_repo(tmp_path / "repo")
+    repo = _repo(tmp_path)
     commit_file(repo, "app.py", "one\n", "Add app")
     damaged = commit_file(repo, "app.py", "two\n", "Change app")
     commit_file(repo, "app.py", "three\n", "Change app again")
