@@ -35,6 +35,7 @@ from scarfile.checker import (
     check_repository,
     read_current_source,
 )
+from scarfile.claude_hook import HookProblem, answer_hook
 from scarfile.explain import (
     build_commit_report,
     build_report,
@@ -1475,6 +1476,23 @@ def explain(
         if as_json
         else render_report(report, width=_text_width(), scores=scores, diffs=diffs)
     )
+
+
+@app.command("claude-hook")
+def claude_hook() -> None:
+    """Stop Claude Code once before it edits a fragile place, and say what broke there.
+
+    Claude Code runs this as a PreToolUse hook for Edit and Write, and passes the edit on stdin.
+    """
+    try:
+        answer = answer_hook(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
+    except (HookProblem, GitMinerError, BrokenFileError, sqlite3.Error, ValueError) as exc:
+        # Claude Code shows this to the user and goes on with the edit.
+        text = describe_index_error(exc) if isinstance(exc, sqlite3.Error) else exc
+        typer.echo(f"scarfile: {text}", err=True)
+        raise typer.Exit(code=1) from exc
+    if answer is not None:
+        typer.echo(json.dumps(answer))
 
 
 @app.command()

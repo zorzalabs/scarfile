@@ -2,13 +2,30 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from scarfile.ast_anchor import extract_symbols
 from scarfile.checker import read_current_source
 from scarfile.git_miner import list_tracked_files
-from scarfile.store import ScarStore, is_part_of
+from scarfile.store import ScarStore, is_part_of, normalize_repo_path
 from scarfile.suggest import close_matches
+
+
+def path_in_repo(file_path: str, repo_root: Path) -> str | None:
+    """Return a path relative to the repository, or None if it points outside of it."""
+    candidate = Path(file_path)
+    if candidate.is_absolute():
+        # Only the directory is resolved, so a symlink keeps its own name.
+        absolute = candidate.parent.resolve() / candidate.name
+        try:
+            relative = os.path.relpath(absolute, repo_root)
+        except ValueError:
+            return None  # On another drive on Windows.
+    else:
+        relative = os.path.normpath(normalize_repo_path(file_path) or ".")
+    path = Path(relative)
+    return None if path.is_absolute() or ".." in path.parts else path.as_posix()
 
 
 def describe_unknown(

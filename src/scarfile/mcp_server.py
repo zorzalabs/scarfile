@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import sqlite3
 import sys
 from collections.abc import Iterator, Sequence
@@ -51,10 +50,9 @@ from scarfile.store import (
     describe_index_error,
     is_index_outdated,
     is_part_of,
-    normalize_repo_path,
 )
 from scarfile.symbol_names import ancestor_symbol_ids
-from scarfile.targets import describe_unknown
+from scarfile.targets import describe_unknown, path_in_repo
 
 logger = logging.getLogger("scarfile.mcp_server")
 
@@ -132,21 +130,10 @@ def _resolve_repo_context(repo_path: str) -> _RepoContext:
 
 
 def _path_in_repo(file_path: str, repo_root: Path) -> str:
-    """Return a path relative to the repository, or stop if it points outside of it."""
-    candidate = Path(file_path)
-    if candidate.is_absolute():
-        # Only the directory is resolved, so a symlink keeps its own name.
-        absolute = candidate.parent.resolve() / candidate.name
-        try:
-            relative = os.path.relpath(absolute, repo_root)
-        except ValueError:
-            relative = str(absolute)  # On another drive on Windows.
-    else:
-        relative = os.path.normpath(normalize_repo_path(file_path) or ".")
-    path = Path(relative)
-    if path.is_absolute() or ".." in path.parts:
+    path = path_in_repo(file_path, repo_root)
+    if path is None:
         raise ToolError(f"{file_path} is outside of the repository {repo_root}.")
-    return path.as_posix()
+    return path
 
 
 @contextmanager
