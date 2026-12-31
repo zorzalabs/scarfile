@@ -17,10 +17,11 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from scarfile.checker import check_repository, parse_unified_diff
+from scarfile.explain import rules_that_apply
 from scarfile.git_miner import GitMinerError, get_uncommitted_diff, resolve_repo_root
 from scarfile.index_age import describe_index_age
 from scarfile.pinned_rules import follow_renames
-from scarfile.ranking import rank_scars, severity_of
+from scarfile.ranking import rank_scars, rank_spots, severity_of
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
     DEFAULT_RULES_RELATIVE_PATH,
@@ -32,10 +33,11 @@ from scarfile.store import (
     canonicalize_symbol_id,
     describe_index_error,
     is_index_outdated,
+    is_part_of,
     normalize_repo_path,
-    symbol_matches,
 )
 from scarfile.symbol_names import ancestor_symbol_ids
+from scarfile.targets import describe_unknown
 
 logger = logging.getLogger("scarfile.mcp_server")
 
@@ -185,19 +187,6 @@ def _serialize_invariant(detail: InvariantDetail) -> dict[str, Any]:
     }
 
 
-def _symbol_or_ancestor_matches(
-    stored_symbol_id: str,
-    file_path: str,
-    symbol_name: str,
-) -> bool:
-    if not stored_symbol_id:
-        return False
-    if symbol_matches(stored_symbol_id, file_path, symbol_name):
-        return True
-    canonical = canonicalize_symbol_id(file_path, symbol_name)
-    return stored_symbol_id in ancestor_symbol_ids(canonical)
-
-
 def _match_pinned_rules_for_query(
     rules: list[PinnedRule],
     query: str,
@@ -248,7 +237,8 @@ def check_symbol_invariants(
 
     Call this tool BEFORE editing or refactoring fragile functions, methods, or classes
     to learn what regressions, reverts, race conditions, or workarounds previously happened
-    there and which human-authored rules must be preserved.
+    there and which human-authored rules must be preserved. A class includes its methods, and a
+    method includes what broke in the class itself.
 
     Args:
         file_path: Repo-relative (or absolute) path to the file, or `<file>::<symbol>`.
@@ -256,50 +246,57 @@ def check_symbol_invariants(
         repo_path: Path to the target git repository (defaults to current working directory).
     """
     ctx = _resolve_repo_context(repo_path)
+    raw_file, _, symbol = file_path.partition("::")
+    if symbol_name:
+        symbol = symbol_name.rpartition("::")[2]
+    symbol = symbol.strip()
+    target_file = _path_in_repo(raw_file, ctx.repo_root)
 
-    raw_file = file_path
-    effective_symbol = symbol_name.strip() if symbol_name and symbol_name.strip() else None
-    if "::" in raw_file and effective_symbol is None:
-        raw_file, sym_part = raw_file.split("::", 1)
-        effective_symbol = sym_part.strip() or None
-
-    norm_file = _path_in_repo(raw_file, ctx.repo_root)
-
-    all_file_rules = [r for r in _load_pinned_rules(ctx) if r.file_path == norm_file]
-    if effective_symbol is not None:
-        matched_rules = [
-            r
-            for r in all_file_rules
-            if _symbol_or_ancestor_matches(r.symbol_id, norm_file, effective_symbol)
-        ]
-    else:
-        matched_rules = all_file_rules
-
-    matched_invariants: list[InvariantDetail] = []
+    in_file: list[InvariantDetail] = []
     if ctx.db_exists:
         with _reading_index(), ScarStore(ctx.db_path) as store:
-            ranked = rank_scars(store.get_invariants_for_file(norm_file))
-        matched_invariants = [
-            scar.detail
-            for scar in ranked
-            if effective_symbol is None
-            or _symbol_or_ancestor_matches(
-                scar.detail.invariant.symbol_id, norm_file, effective_symbol
-            )
-        ]
+            in_file = store.get_invariants_for_file(target_file)
+            if not in_file:
+                target_file = store.get_current_path(target_file)
+                in_file = store.get_invariants_for_file(target_file)
+    details = [
+        detail
+        for detail in in_file
+        if not symbol or is_part_of(detail.invariant.symbol_id, target_file, symbol)
+    ]
+    file_rules = [rule for rule in _load_pinned_rules(ctx) if rule.file_path == target_file]
+    rules = rules_that_apply(file_rules, target_file, symbol or None)
 
-    serialized_rules = [_serialize_rule(r) for r in matched_rules]
-    serialized_invariants = [_serialize_invariant(d) for d in matched_invariants]
+    if not details and not any(
+        not symbol or is_part_of(rule.symbol_id, target_file, symbol) for rule in rules
+    ):
+        with _reading_index():
+            problem = describe_unknown(ctx.repo_root, ctx.db_path, target_file, symbol or None)
+        if problem is not None:
+            raise ToolError(problem)
+
+    # What broke in the class itself can matter for each of its methods.
+    around = ancestor_symbol_ids(canonicalize_symbol_id(target_file, symbol)) if symbol else ()
+    ids = {detail.invariant.id for detail in details}
+    scars = [
+        scar.detail
+        for scar in rank_scars(in_file)
+        # Hotspots only sum up the others.
+        if scar.detail.invariant.signal_type != "hotspot"
+        and (scar.detail.invariant.id in ids or scar.detail.invariant.symbol_id in around)
+    ]
+    history = next(iter(rank_spots(details, by_file=True)), None)
 
     return {
         "repo_root": str(ctx.repo_root),
-        "file_path": norm_file,
-        "symbol_name": effective_symbol,
+        "file_path": target_file,
+        "symbol_name": symbol or None,
         "scanned": ctx.db_exists,
         "has_rules": ctx.rules_exists,
-        "total_count": len(serialized_rules) + len(serialized_invariants),
-        "pinned_rules": serialized_rules,
-        "invariants": serialized_invariants,
+        "risk_level": history.risk if history else "none",
+        "total_count": len(rules) + len(scars),
+        "pinned_rules": [_serialize_rule(rule) for rule in rules],
+        "invariants": [_serialize_invariant(detail) for detail in scars],
         "auto_hint": ctx.auto_hint,
     }
 
