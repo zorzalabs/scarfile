@@ -18,6 +18,7 @@ from mcp.types import ToolAnnotations
 
 from scarfile.checker import check_repository, parse_unified_diff
 from scarfile.git_miner import GitMinerError, get_uncommitted_diff, resolve_repo_root
+from scarfile.index_age import describe_index_age
 from scarfile.pinned_rules import follow_renames
 from scarfile.ranking import rank_scars, severity_of
 from scarfile.store import (
@@ -45,17 +46,6 @@ _READ_ONLY_ANNOTATIONS = ToolAnnotations(
     open_world_hint=False,
 )
 
-_UNSCANNED_HINT = (
-    "Repository has not been scanned yet (.scarfile/scarfile.db not found). "
-    "Run 'scarfile scan' in the repository root to index git history."
-)
-
-_OUTDATED_HINT = (
-    "The index was made by another version of scarfile, so some results may be wrong. "
-    "Run 'scarfile scan' in the repository root to rebuild it."
-)
-
-
 @dataclass(frozen=True)
 class _RepoContext:
     """Resolved repository paths and store availability (read-only)."""
@@ -69,11 +59,24 @@ class _RepoContext:
 
     @property
     def auto_hint(self) -> str | None:
+        """Say what is wrong with the index and which command to run, or return None."""
         if not self.db_exists:
-            return _UNSCANNED_HINT
-        if self.db_outdated:
-            return _OUTDATED_HINT
-        return None
+            problem = "There is no index yet, so nobody knows what broke here."
+        elif self.db_outdated:
+            problem = "Another version of scarfile made the index, so some results may be wrong."
+        else:
+            with _reading_index(), ScarStore(self.db_path) as store:
+                age = describe_index_age(self.repo_root, store)
+            if age is None:
+                return None
+            problem = f"The index is old: {age}."
+        return f"{problem} Run `{_scan_command(self.repo_root)}` in a terminal."
+
+
+def _scan_command(repo_root: Path) -> str:
+    # A path without spaces needs no quotes in any shell. Double quotes work in all of them.
+    path = str(repo_root)
+    return f'scarfile scan "{path}"' if " " in path else f"scarfile scan {path}"
 
 
 def _configure_stderr_logging() -> None:

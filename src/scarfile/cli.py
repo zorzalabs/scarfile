@@ -49,7 +49,6 @@ from scarfile.git_miner import (
     AnchorKey,
     GitMinerError,
     MineResult,
-    count_commits_since,
     find_branch_start,
     get_staged_renames,
     is_shallow,
@@ -57,6 +56,7 @@ from scarfile.git_miner import (
     resolve_repo_root,
 )
 from scarfile.ignore import IgnoreRules
+from scarfile.index_age import describe_index_age
 from scarfile.pinned_rules import follow_renames, moved_symbol_id
 from scarfile.ranking import (
     DEFAULT_HALF_LIFE_DAYS,
@@ -268,22 +268,10 @@ def _print_how_to_review(warnings: Iterable[CheckWarning], *, staged: bool) -> N
     console.print(Text(f"If the change is safe, mark it as reviewed:\n  {command}"), soft_wrap=True)
 
 
-def _describe_index_age(repo_root: Path, store: ScarStore, *, head: str = "HEAD") -> str | None:
-    """Say which commits up to `head` the index doesn't know, or return None if it knows them all."""
-    behind = count_commits_since(
-        repo_root, lambda commit_hash: store.get_commit(commit_hash) is not None, head=head
-    )
-    if behind == 0:
-        return None
-    if behind is None:
-        return "none of the latest commits are in it"
-    return f"it's {behind} commit{'' if behind == 1 else 's'} behind"
-
-
 def _print_index_age(repo_root: Path, db_path: Path, *, head: str = "HEAD") -> None:
     """Say so if the index doesn't know the newest commits."""
     with ScarStore(db_path) as store:
-        missing = _describe_index_age(repo_root, store, head=head)
+        missing = describe_index_age(repo_root, store, head=head)
     if missing is None:
         return
     err_console.print(
@@ -668,7 +656,7 @@ def status(
         with ScarStore(db_path) as store:
             stats = store.get_stats()
             last_scan = store.get_last_scan()
-            missing = _describe_index_age(repo_root, store) if stats.commit_count else "it's empty"
+            missing = describe_index_age(repo_root, store) if stats.commit_count else "it's empty"
     except GitMinerError as exc:
         _print_error(exc)
         raise typer.Exit(code=1) from exc
