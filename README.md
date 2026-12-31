@@ -69,7 +69,7 @@ scarfile check --staged --strict
 
 ### What explain tells you
 
-On `main`, coming in 0.2.0: `scarfile explain` starts with a summary, lists the pinned rules that apply, and groups the scars by function, most fragile first. With `--diff`, it also shows what each commit changed there. This is `scarfile explain auth/session.py::refresh_session --diff --limit 1` in the [example repository](#example-warning):
+On `main`, coming in 0.2.0: `scarfile explain` starts with a summary, lists the pinned rules that apply, and groups the scars by function, most fragile first. A class includes its methods. With `--diff`, it also shows what each commit changed there. This is `scarfile explain auth/session.py::refresh_session --diff --limit 1` in the [example repository](#example-warning):
 
 ```text
 auth/session.py::refresh_session: high risk
@@ -272,11 +272,14 @@ For other CI systems and scripts, use `--format json`. In the [example repositor
 
 ## MCP Setup
 
-`scarfile mcp` runs a read-only stdio MCP server exposing three tools:
+`scarfile mcp` runs a read-only stdio MCP server with these tools:
 
-- `check_symbol_invariants` — inspect mined scars and pinned rules for a file or AST symbol before editing it
-- `check_diff_risk` — check a unified diff against AST-anchored scars and pinned rules
-- `search_repo_scars` — full-text (FTS5) search across mined history and pinned rules
+- `check_symbol_invariants`: what broke in a file or symbol, and which pinned rules apply. For before an edit
+- `check_diff_risk`: the same for a change. Without a diff, it looks at everything that isn't committed yet (on `main`, coming in 0.2.0)
+- `search_repo_scars`: full-text search in the history and the pinned rules
+- `top_fragile_symbols`: what broke most, in the repository or in one directory (on `main`, coming in 0.2.0)
+
+On `main`, coming in 0.2.0: every answer starts with a short summary and has the most important entries first. It stays under 4,000 characters, and says how to get the rest. If the index is missing or old, it names the command to run.
 
 Run `uvx scarfile scan` once in each repository first, so the server has an index to read.
 
@@ -285,6 +288,56 @@ Run `uvx scarfile scan` once in each repository first, so the server has an inde
 ```bash
 claude mcp add scarfile -- uvx scarfile mcp
 ```
+
+On `main`, coming in 0.2.0: Claude doesn't always think of asking. With this hook in `.claude/settings.json`, it sees the warning anyway:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [{"type": "command", "command": "uvx scarfile claude-hook"}]
+      }
+    ]
+  }
+}
+```
+
+The hook stops the first edit of a function with a pinned rule or with medium or high risk, and tells Claude what broke there. Claude can then change its edit, or make the same one again, which goes through. That happens once per function and session, and other edits aren't stopped.
+
+### Codex
+
+```bash
+codex mcp add scarfile -- uvx scarfile mcp
+```
+
+Or add this to `~/.codex/config.toml`, or to `.codex/config.toml` in a project you trust:
+
+```toml
+[mcp_servers.scarfile]
+command = "uvx"
+args = ["scarfile", "mcp"]
+```
+
+### VS Code
+
+Add this to `.mcp.json` in your project:
+
+```json
+{
+  "mcpServers": {
+    "scarfile": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["scarfile", "mcp"],
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+This is for the Copilot harness. The older `.vscode/mcp.json` belongs to the Local harness, which VS Code removes in February 2027.
 
 ### Cursor
 
@@ -309,18 +362,24 @@ agy mcp add scarfile uvx scarfile mcp
 
 ### Other clients
 
-Most other MCP clients take the same JSON:
+Most other MCP clients take the same JSON as Cursor.
 
-```json
-{
-  "mcpServers": {
-    "scarfile": {
-      "command": "uvx",
-      "args": ["scarfile", "mcp"]
-    }
-  }
-}
+### Tell your agent when to ask
+
+An agent uses the tools more often if the repository says so. Copy this into your `AGENTS.md`:
+
+```markdown
+## Code that broke before
+
+This repository uses Scarfile. It knows which functions had bugfixes and reverts, and which rules to keep.
+
+- Before you edit a function, call `check_symbol_invariants` with its file and name.
+- Before you finish, call `check_diff_risk` without a diff. It checks everything that isn't committed.
+- Keep every pinned rule. If a change has to break one, ask first.
+- If an answer has an `auto_hint`, run the command in it.
 ```
+
+Claude Code only reads `AGENTS.md` if there is no `CLAUDE.md`. If you have both, add the line `@AGENTS.md` to `CLAUDE.md`.
 
 ## Supported Languages
 
