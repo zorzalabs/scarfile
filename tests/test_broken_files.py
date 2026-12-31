@@ -6,10 +6,15 @@ from pathlib import Path
 
 import pytest
 from git_helpers import commit_file, init_repo
+from mcp.server.mcpserver.exceptions import ToolError
 from typer.testing import CliRunner
 
 from scarfile.cli import app
-from scarfile.mcp_server import check_symbol_invariants
+from scarfile.mcp_server import (
+    check_diff_risk,
+    check_symbol_invariants,
+    search_repo_scars,
+)
 from scarfile.store import DEFAULT_DB_RELATIVE_PATH, DEFAULT_RULES_RELATIVE_PATH
 
 CONFLICT = "[\n<<<<<<< HEAD\n  {}\n=======\n>>>>>>> branch\n]\n"
@@ -80,7 +85,13 @@ def test_every_command_names_a_damaged_index(repo: Path, command: str) -> None:
     assert "Delete .scarfile/scarfile.db" in result.stderr
 
 
-def test_the_mcp_server_keeps_answering(repo: Path) -> None:
+def test_mcp_tools_name_the_broken_file(repo: Path) -> None:
     _break_rules(repo, CONFLICT.encode())
 
-    assert check_symbol_invariants("app.py", repo_path=str(repo))["pinned_rules"] == []
+    for ask in (
+        lambda: check_symbol_invariants("app.py", repo_path=str(repo)),
+        lambda: check_diff_risk("", repo_path=str(repo)),
+        lambda: search_repo_scars("app", repo_path=str(repo)),
+    ):
+        with pytest.raises(ToolError, match="rules.json"):
+            ask()

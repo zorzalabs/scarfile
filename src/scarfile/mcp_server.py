@@ -16,14 +16,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from scarfile.ast_anchor import (
-    DiffHunkRange,
-    extract_symbols,
-    map_line_ranges_to_symbols,
-    parse_diff_hunks,
-    parse_multi_file_diff,
-)
-from scarfile.diff_text import header_path, split_lines
+from scarfile.checker import check_repository, parse_unified_diff
 from scarfile.git_miner import GitMinerError, resolve_repo_root
 from scarfile.pinned_rules import follow_renames
 from scarfile.ranking import SEVERITY_RANK, rank_scars, severity_of
@@ -41,7 +34,7 @@ from scarfile.store import (
     normalize_repo_path,
     symbol_matches,
 )
-from scarfile.symbol_names import TouchedSymbols, ancestor_symbol_ids
+from scarfile.symbol_names import ancestor_symbol_ids
 
 logger = logging.getLogger("scarfile.mcp_server")
 
@@ -148,8 +141,8 @@ def _load_pinned_rules(ctx: _RepoContext) -> list[PinnedRule]:
     try:
         rules = RuleStore(ctx.rules_path).load()
     except (BrokenFileError, OSError) as exc:
-        logger.warning("Failed to read pinned rules from %s: %s", ctx.rules_path, exc)
-        return []
+        # Without its rules, an answer would look safer than it is.
+        raise ToolError(str(exc)) from exc
     if not rules or not ctx.db_exists:
         return rules
     with _reading_index(), ScarStore(ctx.db_path) as store:
@@ -200,46 +193,6 @@ def _symbol_or_ancestor_matches(
         return True
     canonical = canonicalize_symbol_id(file_path, symbol_name)
     return stored_symbol_id in ancestor_symbol_ids(canonical)
-
-
-def _read_disk_source(repo_root: Path, file_path: str) -> str | None:
-    disk_path = repo_root / file_path
-    if not disk_path.is_file():
-        return None
-    try:
-        raw = disk_path.read_bytes()
-    except OSError:
-        return None
-    if b"\x00" in raw:
-        return None
-    return raw.decode("utf-8", errors="replace")
-
-
-def _extract_single_file_diff_path(diff_text: str) -> tuple[str | None, bool]:
-    """Fallback header extraction for unified diffs without a `diff --git` preamble."""
-    old_path: str | None = None
-    for line in split_lines(diff_text):
-        if line.startswith("--- "):
-            old_path = header_path(line)
-        elif line.startswith("+++ "):
-            new_path = header_path(line)
-            path = new_path or old_path
-            return (normalize_repo_path(path) if path else None), new_path is None
-    return (normalize_repo_path(old_path) if old_path else None), False
-
-
-def _parse_unified_diff(diff_text: str) -> dict[str, list[DiffHunkRange]]:
-    """Parse a multi-file or single-file unified diff using `ast_anchor`."""
-    file_hunks = parse_multi_file_diff(diff_text)
-    if file_hunks or not diff_text.strip():
-        return file_hunks
-
-    target_path, is_deleted = _extract_single_file_diff_path(diff_text)
-    if not target_path:
-        return {}
-    if is_deleted:
-        return {target_path: []}
-    return {target_path: parse_diff_hunks(diff_text)}
 
 
 def _match_pinned_rules_for_query(
@@ -358,110 +311,41 @@ def check_diff_risk(
     Call this tool before committing or finalizing changes to verify whether your diff
     modifies any fragile symbols or files with historical regressions, reverts, or pinned
     rules. Pinned rules come first, then scars by how serious, recent and repeated they are.
+    Scars that a person marked as reviewed for this version of the code are only counted.
 
     Args:
         diff_text: Unified diff text (e.g. output of `git diff` or a proposed patch).
         repo_path: Path to the target git repository (defaults to current working directory).
     """
     ctx = _resolve_repo_context(repo_path)
-    file_hunks = _parse_unified_diff(diff_text)
-    for path in file_hunks:
+    for path in parse_unified_diff(diff_text):
         _path_in_repo(path, ctx.repo_root)
-    if not file_hunks:
-        return {
-            "repo_root": str(ctx.repo_root),
-            "scanned": ctx.db_exists,
-            "has_rules": ctx.rules_exists,
-            "risk_level": "none",
-            "modified_files": [],
-            "warning_count": 0,
-            "warnings": [],
-            "auto_hint": ctx.auto_hint,
-        }
-
-    rules_by_file: dict[str, list[PinnedRule]] = {}
-    for rule in _load_pinned_rules(ctx):
-        rules_by_file.setdefault(rule.file_path, []).append(rule)
-
-    modified_files: list[dict[str, Any]] = []
-    warnings: list[dict[str, Any]] = []
-    details: list[InvariantDetail] = []
-    touched_by_file: dict[str, TouchedSymbols] = {}
-
-    store: ScarStore | None = None
-    if ctx.db_exists:
-        with _reading_index():
-            store = ScarStore(ctx.db_path)
-
     try:
-        for file_path in sorted(file_hunks):
-            hunk_ranges = file_hunks[file_path]
-            source = _read_disk_source(ctx.repo_root, file_path)
+        with _reading_index():
+            result = check_repository(ctx.repo_root, diff_text=diff_text)
+    except (BrokenFileError, GitMinerError) as exc:
+        raise ToolError(str(exc)) from exc
 
-            touched_symbol_ids: list[str] = []
-            if source is not None and hunk_ranges:
-                symbols = extract_symbols(source, file_path)
-                matched = map_line_ranges_to_symbols(symbols, hunk_ranges, source=source)
-                touched_symbol_ids = [sym.symbol_id for sym in matched]
-
-            modified_files.append(
-                {
-                    "file_path": file_path,
-                    "touched_symbols": touched_symbol_ids,
-                    "hunk_count": len(hunk_ranges),
-                }
-            )
-
-            touched = TouchedSymbols(touched_symbol_ids)
-            touched_by_file[file_path] = touched
-
-            for rule in rules_by_file.get(file_path, []):
-                if touched.is_covered_by(rule.symbol_id):
-                    warnings.append(
-                        {
-                            "kind": "pinned_rule",
-                            "severity": severity_of("pinned"),
-                            "signal_type": "pinned",
-                            "confidence": 1.0,
-                            "file_path": file_path,
-                            "symbol_id": rule.symbol_id,
-                            "matched_via": rule.symbol_id or file_path,
-                            "message": rule.rule,
-                            "rule_id": rule.id,
-                            "commit_hash": "",
-                            "authored_at": rule.created_at,
-                        }
-                    )
-
-            if store is not None:
-                with _reading_index():
-                    details.extend(store.get_invariants_for_file(file_path))
-    finally:
-        if store is not None:
-            store.close()
-
-    for scar in rank_scars(details):
-        inv = scar.detail.invariant
-        if not touched_by_file[inv.file_path].is_covered_by(inv.symbol_id):
-            continue
-        warnings.append(
-            {
-                "kind": "invariant",
-                "severity": severity_of(inv.signal_type),
-                "signal_type": inv.signal_type,
-                "confidence": inv.confidence,
-                "file_path": inv.file_path,
-                "symbol_id": inv.symbol_id,
-                "matched_via": inv.symbol_id or inv.file_path,
-                "message": inv.summary,
-                "rule_id": "",
-                "commit_hash": inv.commit_hash,
-                "authored_at": scar.detail.authored_at,
-            }
-        )
-
+    warnings = [
+        {
+            "kind": warning.kind,
+            "severity": warning.severity,
+            "signal_type": warning.signal_type,
+            "confidence": warning.confidence,
+            "file_path": warning.file_path,
+            "symbol_id": warning.symbol_id,
+            "matched_via": warning.matched_via,
+            "message": warning.message,
+            "rule_id": warning.rule_id,
+            "commit_hash": warning.commit_hash,
+            "authored_at": warning.authored_at,
+        }
+        for warning in result.warnings
+    ]
     highest_severity = max(
-        (warning["severity"] for warning in warnings), key=SEVERITY_RANK.__getitem__, default="none"
+        (warning.severity for warning in result.warnings),
+        key=SEVERITY_RANK.__getitem__,
+        default="none",
     )
 
     return {
@@ -469,8 +353,16 @@ def check_diff_risk(
         "scanned": ctx.db_exists,
         "has_rules": ctx.rules_exists,
         "risk_level": highest_severity,
-        "modified_files": modified_files,
+        "modified_files": [
+            {
+                "file_path": target.file_path,
+                "touched_symbols": list(target.touched_symbols),
+                "hunk_count": target.hunk_count,
+            }
+            for target in result.targets
+        ],
         "warning_count": len(warnings),
+        "reviewed_count": len(result.reviewed),
         "warnings": warnings,
         "auto_hint": ctx.auto_hint,
     }

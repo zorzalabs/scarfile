@@ -11,9 +11,10 @@ from scarfile.ast_anchor import (
     extract_symbols,
     is_every_symbol_known,
     map_line_ranges_to_symbols,
+    parse_diff_hunks,
     parse_multi_file_diff,
 )
-from scarfile.diff_text import split_files
+from scarfile.diff_text import header_path, split_files, split_lines
 from scarfile.git_miner import (
     find_branch_start,
     get_branch_diff,
@@ -40,6 +41,7 @@ from scarfile.store import (
     RuleStore,
     ScarStore,
     is_index_outdated,
+    normalize_repo_path,
 )
 from scarfile.symbol_names import TouchedSymbols
 
@@ -174,11 +176,39 @@ def _moved_scar(detail: InvariantDetail, file_path: str) -> InvariantDetail:
     )
 
 
+def _extract_single_file_diff_path(diff_text: str) -> tuple[str | None, bool]:
+    """Fallback header extraction for unified diffs without a `diff --git` preamble."""
+    old_path: str | None = None
+    for line in split_lines(diff_text):
+        if line.startswith("--- "):
+            old_path = header_path(line)
+        elif line.startswith("+++ "):
+            new_path = header_path(line)
+            path = new_path or old_path
+            return (normalize_repo_path(path) if path else None), new_path is None
+    return (normalize_repo_path(old_path) if old_path else None), False
+
+
+def parse_unified_diff(diff_text: str) -> dict[str, list[DiffHunkRange]]:
+    """Parse a multi-file or single-file unified diff."""
+    file_hunks = parse_multi_file_diff(diff_text)
+    if file_hunks or not diff_text.strip():
+        return file_hunks
+
+    target_path, is_deleted = _extract_single_file_diff_path(diff_text)
+    if not target_path:
+        return {}
+    if is_deleted:
+        return {target_path: []}
+    return {target_path: parse_diff_hunks(diff_text)}
+
+
 def check_repository(
     repo_path: str | Path,
     *,
     staged: bool = False,
     base: str | None = None,
+    diff_text: str | None = None,
     db_path: str | Path | None = None,
     rules_path: str | Path | None = None,
     half_life_days: float = DEFAULT_HALF_LIFE_DAYS,
@@ -186,6 +216,7 @@ def check_repository(
     """Inspect a diff and match touched AST symbols against scars and rules.
 
     The diff has the unstaged changes, the staged ones, or with `base` the commits of this branch.
+    `diff_text` is checked instead of the unstaged changes.
     """
     repo_root = resolve_repo_root(Path(repo_path))
     resolved_db = (
@@ -208,9 +239,9 @@ def check_repository(
         branch_start = find_branch_start(repo_root, base)
         diff_text = get_branch_diff(repo_root, branch_start)
         own_commits = list_commits_after(repo_root, branch_start)
-    else:
+    elif diff_text is None:
         diff_text = get_working_tree_diff(repo_root, staged=staged)
-    file_hunks = parse_multi_file_diff(diff_text)
+    file_hunks = parse_unified_diff(diff_text)
     targets: list[FileCheckTarget] = []
     warnings: list[CheckWarning] = []
     details: list[InvariantDetail] = []
