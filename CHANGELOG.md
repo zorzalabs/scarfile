@@ -16,6 +16,13 @@ Check these before you upgrade, especially if a script or CI job runs scarfile.
 - `check` can warn where it was silent before: pinned rules and scars now stay with a file that was renamed, before or in the same change. Rules from `explain` and the MCP tools have the new path too.
 - `check` prints more around its table: how to mark a scar as reviewed, and on stderr, pinned rules whose file or symbol is gone and how many commits the index is behind. The exit codes stay the same. If you read the output in a script, use the new `--format json`.
 - `scan` without `--max-commits` replaces the index instead of adding to it. Commits that a rebase dropped, or that are only on another branch, leave no scars.
+- `explain` with a class includes the scars and rules of its methods. Before, it showed only what broke outside of them.
+- MCP answers have at most 10 entries and stay under 4,000 characters. For more, pass `limit` and `offset`. `total_count` and `warning_count` still count everything.
+- The MCP tools report mistakes as tool errors: a path that isn't a git repository or is outside of it, a mistyped file or symbol, a damaged index, a broken `rules.json`. Before, they answered as if nothing had broken.
+- `risk_level` of `check_diff_risk` is now the same rating as in `explain`: `high`, `medium`, `low` or `none`. Before, it was the worst severity, up to `critical`. It doesn't cover pinned rules, so check those too.
+- `check_diff_risk` leaves out scars that were marked as reviewed, and counts them in `reviewed_count`.
+- `check_symbol_invariants` with a symbol also lists the rules for the whole file, and hotspots are no longer in its list or in searches.
+- Some fields of MCP answers are gone: `id`, `commit_subject` and `author_name` of a scar, `matched_via` of a warning, `hunk_count` of a file and `limit` of a search.
 - An index from an older version has to be rebuilt with `scarfile scan`. `check`, `explain` and the MCP server say so.
 
 ### New and fixed
@@ -32,6 +39,13 @@ Check these before you upgrade, especially if a script or CI job runs scarfile.
 - `check --min-severity` sets how serious a scar has to be to fail `--strict`. Pinned rules always do.
 - `scan` warns about shallow clones, where most of the history is missing.
 - A `rules.json` that is broken or has a merge conflict gives a clear error instead of a traceback.
+- Every MCP answer starts with a summary of what broke and what to keep, and every tool has an output schema.
+- `check_diff_risk` reads the uncommitted changes itself if you don't pass a diff, or only the staged ones with `staged`. It also follows renamed files.
+- `top_fragile_symbols` is a new MCP tool. It lists what broke most, like `scarfile top`.
+- `scarfile claude-hook` shows Claude Code what broke in a function before it edits it.
+- The MCP tools say how many commits the index is behind, and which command updates it.
+- The README has setup guides for Codex and VS Code, and text for your `AGENTS.md`.
+- A damaged index gives a clear error instead of a traceback.
 - `explain` says how risky a change is, how often the place broke and when last. `--all` and `--limit` show more or less.
 - `explain <commit>` shows what a commit fixed and where. `--diff` prints what it changed in the function.
 - `explain` with a symbol also lists the rules for its class and for the whole file, like `check`.
