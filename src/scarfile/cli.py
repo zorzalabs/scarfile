@@ -26,7 +26,7 @@ from rich.table import Table
 from rich.text import Text
 from typer.core import TyperGroup
 
-from scarfile.ast_anchor import extract_symbols, map_diff_to_symbols
+from scarfile.ast_anchor import map_diff_to_symbols
 from scarfile.check_report import check_to_dict, github_annotations
 from scarfile.checker import (
     CheckResult,
@@ -52,7 +52,6 @@ from scarfile.git_miner import (
     find_branch_start,
     get_staged_renames,
     is_shallow,
-    list_tracked_files,
     mine_repository,
     resolve_repo_root,
 )
@@ -90,7 +89,7 @@ from scarfile.store import (
     normalize_repo_path,
     symbol_matches,
 )
-from scarfile.suggest import close_matches
+from scarfile.targets import describe_unknown
 
 
 class _ScarfileGroup(TyperGroup):
@@ -338,38 +337,10 @@ def _fail_if_unknown(
             f"scarfile top --path {file_path or '.'}"
         )
         raise typer.Exit(code=1)
-
-    files = set(list_tracked_files(repo_root)) if repo_root is not None else set()
-    stored_symbols: list[str] = []
-    if db_path.exists():
-        with ScarStore(db_path) as store:
-            files |= store.get_known_files()
-            stored_symbols = [
-                detail.invariant.symbol_id for detail in store.get_invariants_for_file(file_path)
-            ]
-    on_disk = repo_root is not None and (repo_root / file_path).exists()
-    if file_path not in files and not on_disk:
-        kind = "file or scanned commit" if _COMMIT_RE.fullmatch(file_path) else "file"
-        _print_unknown(kind, file_path, close_matches(file_path, files, separator="/"))
+    kind = "file or scanned commit" if _COMMIT_RE.fullmatch(file_path) else "file"
+    if problem := describe_unknown(repo_root, db_path, file_path, symbol, kind=kind):
+        _print_error(problem)
         raise typer.Exit(code=1)
-    if symbol is None:
-        return
-
-    source = read_current_source(repo_root, file_path) if repo_root is not None else None
-    symbols = {info.symbol_id for info in extract_symbols(source or "", file_path)}
-    symbols |= {symbol_id for symbol_id in stored_symbols if symbol_id}
-    # Without any symbols, the language isn't supported, so there is no telling.
-    if symbols and not any(is_part_of(known, file_path, symbol) for known in symbols):
-        names = [known.partition("::")[2] for known in symbols]
-        _print_unknown(f"symbol in {file_path}", symbol, close_matches(symbol, names, separator="."))
-        raise typer.Exit(code=1)
-
-
-def _print_unknown(kind: str, name: str, suggestions: list[str]) -> None:
-    message = f"There is no {kind} called {name}."
-    if suggestions:
-        message += f" Did you mean {' or '.join(suggestions)}?"
-    _print_error(message)
 
 
 def _format_signal(signal_type: str) -> Text:
