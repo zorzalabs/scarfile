@@ -69,6 +69,14 @@ class CommitReport:
     hidden_scars: int = 0
 
 
+def describe_history(history: FragileSpot) -> str:
+    """Say how often a place broke, when last, and what it was."""
+    count = len(history.scars)
+    if count == 1:
+        return f"Broke once, on {history.last_date}: {history.reason}."
+    return f"Broke {count} times, last on {history.last_date}: {history.reason}."
+
+
 def build_commit_report(
     commit: CommitRecord,
     details: Sequence[InvariantDetail],

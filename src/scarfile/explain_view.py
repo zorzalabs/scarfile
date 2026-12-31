@@ -8,7 +8,7 @@ from rich.cells import cell_len
 from rich.console import Console
 from rich.text import Text
 
-from scarfile.explain import CommitReport, Place, Report
+from scarfile.explain import CommitReport, Place, Report, describe_history
 from scarfile.ranking import RankedScar
 from scarfile.store import PinnedRule
 
@@ -115,15 +115,7 @@ def _summary(report: Report, width: int | None) -> Text:
     else:
         risk = report.history.risk
         lines.append(Text.assemble(title, ": ", (f"{risk} risk", _RISK_STYLES[risk])))
-        count = len(report.history.scars)
-        times = "once" if count == 1 else f"{count} times"
-        lines.append(
-            Text(
-                f"Broke {times}, last on {report.history.last_date}: {report.history.reason}."
-                if count > 1
-                else f"Broke {times}, on {report.history.last_date}: {report.history.reason}."
-            )
-        )
+        lines.append(Text(describe_history(report.history)))
     if report.rules:
         count = len(report.rules)
         lines.append(Text(f"{count} pinned rule{'' if count == 1 else 's'} to keep."))

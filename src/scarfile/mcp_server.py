@@ -20,6 +20,7 @@ from scarfile.checker import check_repository, parse_unified_diff
 from scarfile.explain import rules_that_apply
 from scarfile.git_miner import GitMinerError, get_uncommitted_diff, resolve_repo_root
 from scarfile.index_age import describe_index_age
+from scarfile.mcp_answers import summarize_check, summarize_search, summarize_target
 from scarfile.pinned_rules import follow_renames
 from scarfile.ranking import rank_scars, rank_spots, severity_of
 from scarfile.store import (
@@ -286,8 +287,18 @@ def check_symbol_invariants(
         and (scar.detail.invariant.id in ids or scar.detail.invariant.symbol_id in around)
     ]
     history = next(iter(rank_spots(details, by_file=True)), None)
+    around_commits = {
+        scar.invariant.commit_hash for scar in scars if scar.invariant.id not in ids
+    }
 
     return {
+        "summary": summarize_target(
+            f"{target_file}::{symbol}" if symbol else target_file,
+            history,
+            rules,
+            around_count=len(around_commits),
+            is_scanned=ctx.db_exists,
+        ),
         "repo_root": str(ctx.repo_root),
         "file_path": target_file,
         "symbol_name": symbol or None,
@@ -353,6 +364,7 @@ def check_diff_risk(
     ]
 
     return {
+        "summary": summarize_check(result),
         "repo_root": str(ctx.repo_root),
         "scanned": ctx.db_exists,
         "has_rules": ctx.rules_exists,
@@ -392,19 +404,6 @@ def search_repo_scars(
     clamped_limit = max(0, min(int(limit), 100))
     cleaned_query = query.strip()
 
-    if not cleaned_query or clamped_limit == 0:
-        return {
-            "repo_root": str(ctx.repo_root),
-            "query": cleaned_query,
-            "limit": clamped_limit,
-            "scanned": ctx.db_exists,
-            "has_rules": ctx.rules_exists,
-            "total_count": 0,
-            "pinned_rules": [],
-            "invariants": [],
-            "auto_hint": ctx.auto_hint,
-        }
-
     matched_rules = _match_pinned_rules_for_query(
         _load_pinned_rules(ctx),
         cleaned_query,
@@ -416,12 +415,18 @@ def search_repo_scars(
         with _reading_index(), ScarStore(ctx.db_path) as store:
             # The text search picks the matches, the ranking puts them in order.
             found = store.search_invariants(cleaned_query, limit=clamped_limit)
-        matched_invariants = [scar.detail for scar in rank_scars(found)]
+        # Hotspots only sum up the others.
+        matched_invariants = [
+            scar.detail for scar in rank_scars(found) if scar.detail.invariant.signal_type != "hotspot"
+        ]
 
     serialized_rules = [_serialize_rule(r) for r in matched_rules]
     serialized_invariants = [_serialize_invariant(d) for d in matched_invariants]
 
     return {
+        "summary": summarize_search(
+            cleaned_query, len(matched_invariants), len(matched_rules), is_scanned=ctx.db_exists
+        ),
         "repo_root": str(ctx.repo_root),
         "query": cleaned_query,
         "limit": clamped_limit,
