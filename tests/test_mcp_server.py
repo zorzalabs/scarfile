@@ -228,7 +228,7 @@ def test_mcp_stdio_list_tools_and_all_three_tools_on_scanned_repo(tmp_path: Path
 def test_mcp_graceful_handling_for_unscanned_repo_and_missing_scarfile_dir(
     tmp_path: Path,
 ) -> None:
-    """All tools degrade gracefully on unscanned repos, rules-only repos, and non-git dirs."""
+    """All tools degrade gracefully on unscanned and rules-only repos."""
     unscanned_repo = init_repo(tmp_path / "unscanned_repo")
     commit_file(
         unscanned_repo,
@@ -305,19 +305,6 @@ def test_mcp_graceful_handling_for_unscanned_repo_and_missing_scarfile_dir(
         assert rules_only_inv["has_rules"] is True
         assert len(rules_only_inv["pinned_rules"]) == 1
         assert rules_only_inv["auto_hint"] and "scarfile scan" in rules_only_inv["auto_hint"]
-
-        # 3. Non-git directory handled gracefully without crashing.
-        non_git = tmp_path / "not_a_git_repo"
-        non_git.mkdir()
-        non_git_res = _parse_tool_payload(
-            await mcp.call_tool(
-                "check_symbol_invariants",
-                {"file_path": "src/app.py", "repo_path": str(non_git)},
-            )
-        )
-        assert non_git_res["scanned"] is False
-        assert non_git_res["repo_root"] is None
-        assert non_git_res["auto_hint"]
 
     asyncio.run(_run_checks())
 

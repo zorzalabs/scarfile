@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import logging
+import os
 import sqlite3
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from scarfile.ast_anchor import (
@@ -32,6 +36,7 @@ from scarfile.store import (
     RuleStore,
     ScarStore,
     canonicalize_symbol_id,
+    describe_index_error,
     is_index_outdated,
     normalize_repo_path,
     symbol_matches,
@@ -62,21 +67,15 @@ _OUTDATED_HINT = (
 class _RepoContext:
     """Resolved repository paths and store availability (read-only)."""
 
-    repo_root: Path | None
-    db_path: Path | None
-    rules_path: Path | None
+    repo_root: Path
+    db_path: Path
+    rules_path: Path
     db_exists: bool
     rules_exists: bool
     db_outdated: bool = False
-    error: str | None = None
 
     @property
     def auto_hint(self) -> str | None:
-        if self.error is not None:
-            return (
-                f"Could not resolve git repository: {self.error}. "
-                "Pass a valid git repository path and run 'scarfile scan' to index git history."
-            )
         if not self.db_exists:
             return _UNSCANNED_HINT
         if self.db_outdated:
@@ -103,15 +102,7 @@ def _resolve_repo_context(repo_path: str) -> _RepoContext:
     try:
         repo_root = resolve_repo_root(Path(repo_path))
     except GitMinerError as exc:
-        logger.warning("Failed to resolve repo_path=%r: %s", repo_path, exc)
-        return _RepoContext(
-            repo_root=None,
-            db_path=None,
-            rules_path=None,
-            db_exists=False,
-            rules_exists=False,
-            error=str(exc),
-        )
+        raise ToolError(f"{exc}. Pass the path of a git repository as repo_path.") from exc
 
     db_path = repo_root / DEFAULT_DB_RELATIVE_PATH
     rules_path = repo_root / DEFAULT_RULES_RELATIVE_PATH
@@ -125,36 +116,47 @@ def _resolve_repo_context(repo_path: str) -> _RepoContext:
     )
 
 
-def _normalize_target_file(file_path: str, repo_root: Path | None) -> str:
+def _path_in_repo(file_path: str, repo_root: Path) -> str:
+    """Return a path relative to the repository, or stop if it points outside of it."""
     candidate = Path(file_path)
-    if repo_root is not None and candidate.is_absolute():
+    if candidate.is_absolute():
+        # Only the directory is resolved, so a symlink keeps its own name.
+        absolute = candidate.parent.resolve() / candidate.name
         try:
-            rel = candidate.resolve().relative_to(repo_root)
-            return normalize_repo_path(rel.as_posix())
+            relative = os.path.relpath(absolute, repo_root)
         except ValueError:
-            pass
-    return normalize_repo_path(file_path)
+            relative = str(absolute)  # On another drive on Windows.
+    else:
+        relative = os.path.normpath(normalize_repo_path(file_path) or ".")
+    path = Path(relative)
+    if path.is_absolute() or ".." in path.parts:
+        raise ToolError(f"{file_path} is outside of the repository {repo_root}.")
+    return path.as_posix()
+
+
+@contextmanager
+def _reading_index() -> Iterator[None]:
+    try:
+        yield
+    except sqlite3.Error as exc:
+        raise ToolError(describe_index_error(exc)) from exc
 
 
 def _load_pinned_rules(ctx: _RepoContext) -> list[PinnedRule]:
-    if not ctx.rules_exists or ctx.rules_path is None:
+    if not ctx.rules_exists:
         return []
     try:
         rules = RuleStore(ctx.rules_path).load()
     except (BrokenFileError, OSError) as exc:
         logger.warning("Failed to read pinned rules from %s: %s", ctx.rules_path, exc)
         return []
-    if not rules or ctx.repo_root is None or ctx.db_path is None or not ctx.db_exists:
+    if not rules or not ctx.db_exists:
         return rules
-    root = ctx.repo_root
-    try:
-        with ScarStore(ctx.db_path) as store:
-            return follow_renames(
-                rules, lambda path: store.find_moved_file(path, lambda name: (root / name).exists())
-            )
-    except sqlite3.Error as exc:
-        logger.warning("Failed to query scarfile DB %s: %s", ctx.db_path, exc)
-        return rules
+    with _reading_index(), ScarStore(ctx.db_path) as store:
+        return follow_renames(
+            rules,
+            lambda path: store.find_moved_file(path, lambda name: (ctx.repo_root / name).exists()),
+        )
 
 
 def _serialize_rule(rule: PinnedRule) -> dict[str, Any]:
@@ -305,20 +307,7 @@ def check_symbol_invariants(
         raw_file, sym_part = raw_file.split("::", 1)
         effective_symbol = sym_part.strip() or None
 
-    norm_file = _normalize_target_file(raw_file, ctx.repo_root)
-
-    if ctx.repo_root is None:
-        return {
-            "repo_root": None,
-            "file_path": norm_file,
-            "symbol_name": effective_symbol,
-            "scanned": False,
-            "has_rules": False,
-            "total_count": 0,
-            "pinned_rules": [],
-            "invariants": [],
-            "auto_hint": ctx.auto_hint,
-        }
+    norm_file = _path_in_repo(raw_file, ctx.repo_root)
 
     all_file_rules = [r for r in _load_pinned_rules(ctx) if r.file_path == norm_file]
     if effective_symbol is not None:
@@ -331,28 +320,17 @@ def check_symbol_invariants(
         matched_rules = all_file_rules
 
     matched_invariants: list[InvariantDetail] = []
-    auto_hint = ctx.auto_hint
-    if ctx.db_exists and ctx.db_path is not None:
-        try:
-            with ScarStore(ctx.db_path) as store:
-                ranked = rank_scars(store.get_invariants_for_file(norm_file))
-            file_details = [scar.detail for scar in ranked]
-            if effective_symbol is not None:
-                matched_invariants = [
-                    d
-                    for d in file_details
-                    if _symbol_or_ancestor_matches(
-                        d.invariant.symbol_id, norm_file, effective_symbol
-                    )
-                ]
-            else:
-                matched_invariants = file_details
-        except sqlite3.Error as exc:
-            logger.warning("Failed to query scarfile DB %s: %s", ctx.db_path, exc)
-            auto_hint = (
-                f"Failed to read {ctx.db_path}: {exc}. "
-                "Try re-running 'scarfile scan --reset'."
+    if ctx.db_exists:
+        with _reading_index(), ScarStore(ctx.db_path) as store:
+            ranked = rank_scars(store.get_invariants_for_file(norm_file))
+        matched_invariants = [
+            scar.detail
+            for scar in ranked
+            if effective_symbol is None
+            or _symbol_or_ancestor_matches(
+                scar.detail.invariant.symbol_id, norm_file, effective_symbol
             )
+        ]
 
     serialized_rules = [_serialize_rule(r) for r in matched_rules]
     serialized_invariants = [_serialize_invariant(d) for d in matched_invariants]
@@ -366,7 +344,7 @@ def check_symbol_invariants(
         "total_count": len(serialized_rules) + len(serialized_invariants),
         "pinned_rules": serialized_rules,
         "invariants": serialized_invariants,
-        "auto_hint": auto_hint,
+        "auto_hint": ctx.auto_hint,
     }
 
 
@@ -386,19 +364,9 @@ def check_diff_risk(
         repo_path: Path to the target git repository (defaults to current working directory).
     """
     ctx = _resolve_repo_context(repo_path)
-    if ctx.repo_root is None:
-        return {
-            "repo_root": None,
-            "scanned": False,
-            "has_rules": False,
-            "risk_level": "none",
-            "modified_files": [],
-            "warning_count": 0,
-            "warnings": [],
-            "auto_hint": ctx.auto_hint,
-        }
-
     file_hunks = _parse_unified_diff(diff_text)
+    for path in file_hunks:
+        _path_in_repo(path, ctx.repo_root)
     if not file_hunks:
         return {
             "repo_root": str(ctx.repo_root),
@@ -419,18 +387,11 @@ def check_diff_risk(
     warnings: list[dict[str, Any]] = []
     details: list[InvariantDetail] = []
     touched_by_file: dict[str, TouchedSymbols] = {}
-    auto_hint = ctx.auto_hint
 
     store: ScarStore | None = None
-    if ctx.db_exists and ctx.db_path is not None:
-        try:
+    if ctx.db_exists:
+        with _reading_index():
             store = ScarStore(ctx.db_path)
-        except sqlite3.Error as exc:
-            logger.warning("Failed to open scarfile DB %s: %s", ctx.db_path, exc)
-            auto_hint = (
-                f"Failed to read {ctx.db_path}: {exc}. "
-                "Try re-running 'scarfile scan --reset'."
-            )
 
     try:
         for file_path in sorted(file_hunks):
@@ -473,10 +434,8 @@ def check_diff_risk(
                     )
 
             if store is not None:
-                try:
+                with _reading_index():
                     details.extend(store.get_invariants_for_file(file_path))
-                except sqlite3.Error as exc:
-                    logger.warning("Failed querying invariants for %s: %s", file_path, exc)
     finally:
         if store is not None:
             store.close()
@@ -513,7 +472,7 @@ def check_diff_risk(
         "modified_files": modified_files,
         "warning_count": len(warnings),
         "warnings": warnings,
-        "auto_hint": auto_hint,
+        "auto_hint": ctx.auto_hint,
     }
 
 
@@ -537,19 +496,6 @@ def search_repo_scars(
     clamped_limit = max(0, min(int(limit), 100))
     cleaned_query = query.strip()
 
-    if ctx.repo_root is None:
-        return {
-            "repo_root": None,
-            "query": cleaned_query,
-            "limit": clamped_limit,
-            "scanned": False,
-            "has_rules": False,
-            "total_count": 0,
-            "pinned_rules": [],
-            "invariants": [],
-            "auto_hint": ctx.auto_hint,
-        }
-
     if not cleaned_query or clamped_limit == 0:
         return {
             "repo_root": str(ctx.repo_root),
@@ -570,19 +516,11 @@ def search_repo_scars(
     )
 
     matched_invariants: list[InvariantDetail] = []
-    auto_hint = ctx.auto_hint
-    if ctx.db_exists and ctx.db_path is not None:
-        try:
-            with ScarStore(ctx.db_path) as store:
-                # The text search picks the matches, the ranking puts them in order.
-                found = store.search_invariants(cleaned_query, limit=clamped_limit)
-            matched_invariants = [scar.detail for scar in rank_scars(found)]
-        except sqlite3.Error as exc:
-            logger.warning("Failed FTS5 search in %s: %s", ctx.db_path, exc)
-            auto_hint = (
-                f"Failed to search {ctx.db_path}: {exc}. "
-                "Try re-running 'scarfile scan --reset'."
-            )
+    if ctx.db_exists:
+        with _reading_index(), ScarStore(ctx.db_path) as store:
+            # The text search picks the matches, the ranking puts them in order.
+            found = store.search_invariants(cleaned_query, limit=clamped_limit)
+        matched_invariants = [scar.detail for scar in rank_scars(found)]
 
     serialized_rules = [_serialize_rule(r) for r in matched_rules]
     serialized_invariants = [_serialize_invariant(d) for d in matched_invariants]
@@ -596,7 +534,7 @@ def search_repo_scars(
         "total_count": len(serialized_rules) + len(serialized_invariants),
         "pinned_rules": serialized_rules,
         "invariants": serialized_invariants,
-        "auto_hint": auto_hint,
+        "auto_hint": ctx.auto_hint,
     }
 
 
