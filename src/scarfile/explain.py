@@ -19,7 +19,7 @@ from scarfile.store import (
     InvariantDetail,
     PinnedRule,
     canonicalize_symbol_id,
-    symbol_matches,
+    is_part_of,
 )
 from scarfile.symbol_names import ancestor_symbol_ids
 
@@ -144,7 +144,7 @@ def build_report(
 def rules_that_apply(
     rules: Sequence[PinnedRule], file_path: str, symbol: str | None
 ) -> list[PinnedRule]:
-    """Return the rules `scarfile check` applies to a change of this symbol, or all without one."""
+    """Return the rules `scarfile check` can apply to a change of this symbol, or all without one."""
     if symbol is None:
         return list(rules)
     around = ancestor_symbol_ids(canonicalize_symbol_id(file_path, symbol))
@@ -153,7 +153,7 @@ def rules_that_apply(
         for rule in rules
         if not rule.symbol_id
         or rule.symbol_id in around
-        or symbol_matches(rule.symbol_id, file_path, symbol)
+        or is_part_of(rule.symbol_id, file_path, symbol)
     ]
 
 

@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Self
 
-from scarfile.symbol_names import is_same_symbol
+from scarfile.symbol_names import ancestor_symbol_ids, is_same_symbol
 
 DEFAULT_DB_RELATIVE_PATH = Path(".scarfile") / "scarfile.db"
 DEFAULT_RULES_RELATIVE_PATH = Path(".scarfile") / "rules.json"
@@ -179,6 +179,14 @@ def symbol_matches(stored_symbol_id: str, file_path: str, symbol_filter: str) ->
         last = f"{file_part}::{qualname.rsplit('.', 1)[-1]}"
         return is_same_symbol(last, f"{file_part}::{_without_spaces(cleaned)}")
     return False
+
+
+def is_part_of(stored_symbol_id: str, file_path: str, symbol_filter: str) -> bool:
+    """Return True for the symbol itself and everything inside it, such as the methods of a class."""
+    return any(
+        symbol_matches(symbol_id, file_path, symbol_filter)
+        for symbol_id in (stored_symbol_id, *ancestor_symbol_ids(stored_symbol_id))
+    )
 
 
 def _build_fts_query(query: str) -> str:
@@ -659,7 +667,10 @@ class ScarStore:
         signal_type: str | None = None,
         symbol: str | None = None,
     ) -> list[InvariantDetail]:
-        """Return all invariants for a normalized file path, ordered by confidence and recency."""
+        """Return all invariants for a normalized file path, ordered by confidence and recency.
+
+        `symbol` picks the ones of a symbol and of everything inside it.
+        """
         normalized = normalize_repo_path(file_path)
         params: list[object] = [normalized]
         sql = """
@@ -684,7 +695,7 @@ class ScarStore:
             details = [
                 d
                 for d in details
-                if symbol_matches(d.invariant.symbol_id, normalized, symbol)
+                if is_part_of(d.invariant.symbol_id, normalized, symbol)
             ]
         return details
 

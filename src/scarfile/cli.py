@@ -86,6 +86,7 @@ from scarfile.store import (
     StoreStats,
     canonicalize_symbol_id,
     is_index_outdated,
+    is_part_of,
     normalize_repo_path,
     symbol_matches,
 )
@@ -358,7 +359,7 @@ def _fail_if_unknown(
     symbols = {info.symbol_id for info in extract_symbols(source or "", file_path)}
     symbols |= {symbol_id for symbol_id in stored_symbols if symbol_id}
     # Without any symbols, the language isn't supported, so there is no telling.
-    if symbols and not any(symbol_matches(known, file_path, symbol) for known in symbols):
+    if symbols and not any(is_part_of(known, file_path, symbol) for known in symbols):
         names = [known.partition("::")[2] for known in symbols]
         _print_unknown(f"symbol in {file_path}", symbol, close_matches(symbol, names, separator="."))
         raise typer.Exit(code=1)
@@ -1486,7 +1487,7 @@ def explain(
     names_target = [
         rule
         for rule in pinned_rules
-        if symbol_filter is None or symbol_matches(rule.symbol_id, target_file, symbol_filter)
+        if symbol_filter is None or is_part_of(rule.symbol_id, target_file, symbol_filter)
     ]
     if not details and not names_target:
         _fail_if_unknown(repo_root, db_path, target_file, symbol_filter)

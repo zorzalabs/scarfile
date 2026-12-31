@@ -169,7 +169,7 @@ def test_nothing_is_said_about_folding_when_everything_is_shown() -> None:
         (None, ["file", "class", "method", "other"]),
         ("Cache.get", ["file", "class", "method"]),
         ("app.py::Cache.get", ["file", "class", "method"]),
-        ("Cache", ["file", "class"]),
+        ("Cache", ["file", "class", "method", "other"]),
         ("load", ["file"]),
     ],
 )
