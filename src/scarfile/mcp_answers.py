@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Annotated, Any, Literal, TypedDict
+
+from pydantic import Field
 
 from scarfile.checker import CheckResult
 from scarfile.explain import describe_history
@@ -18,6 +20,122 @@ MAX_ENTRIES_ASKED_FOR = 100
 _MAX_TITLE_LENGTH = 200
 _MAX_FILE_LIST_LENGTH = 800
 _MAX_SYMBOLS_PER_FILE = 5
+
+Severity = Literal["critical", "high", "medium", "low"]
+Risk = Literal["high", "medium", "low"]
+
+
+class Rule(TypedDict):
+    """A rule a person pinned. It always applies."""
+
+    id: str
+    file_path: str
+    symbol_id: Annotated[str, Field(description="Empty for the whole file")]
+    signal_type: str
+    severity: Severity
+    confidence: float
+    rule: str
+    created_at: str
+
+
+class Scar(TypedDict):
+    """Something that broke here and was fixed or reverted."""
+
+    file_path: str
+    symbol_id: Annotated[str, Field(description="Empty for the whole file")]
+    signal_type: str
+    severity: Severity
+    confidence: float
+    summary: str
+    commit_hash: Annotated[str, Field(description="See what was fixed with `git show`")]
+    authored_at: str
+
+
+class DiffWarning(TypedDict):
+    """A pinned rule or a scar of something that was changed."""
+
+    kind: Literal["pinned_rule", "invariant"]
+    severity: Severity
+    signal_type: str
+    confidence: float
+    file_path: str
+    symbol_id: Annotated[str, Field(description="Empty for the whole file")]
+    message: str
+    rule_id: Annotated[str, Field(description="Empty for a scar")]
+    commit_hash: Annotated[str, Field(description="Empty for a pinned rule")]
+    authored_at: str
+
+
+class ChangedFile(TypedDict):
+    """A changed file, and the first few symbols that were changed in it."""
+
+    file_path: str
+    touched_symbols: list[str]
+    touched_symbol_count: int
+
+
+class FragilePlace(TypedDict):
+    """A symbol or file that broke before."""
+
+    file_path: str
+    symbol_id: Annotated[str, Field(description="Empty for the whole file")]
+    risk_level: Risk
+    break_count: int
+    reason: str
+    last_date: str
+
+
+class _Answer(TypedDict):
+    summary: Annotated[str, Field(description="Read this first")]
+    auto_hint: Annotated[
+        str | None, Field(description="What is wrong with the index, and the command that helps")
+    ]
+    repo_root: str
+    scanned: Annotated[bool, Field(description="False if there is no index of the history")]
+    next_offset: Annotated[int | None, Field(description="Pass this as offset to get the next entries")]
+
+
+class SymbolAnswer(_Answer):
+    """What broke in a file or symbol, and the rules for it."""
+
+    file_path: str
+    symbol_name: str | None
+    has_rules: bool
+    risk_level: Risk | Literal["none"]
+    total_count: int
+    pinned_rules: list[Rule]
+    invariants: list[Scar]
+
+
+class DiffAnswer(_Answer):
+    """What a change touches that broke before, and the rules for it."""
+
+    has_rules: bool
+    risk_level: Risk | Literal["none"]
+    modified_file_count: int
+    modified_files: list[ChangedFile]
+    warning_count: int
+    reviewed_count: Annotated[int, Field(description="Scars left out because a person reviewed them")]
+    warnings: list[DiffWarning]
+
+
+class SearchAnswer(_Answer):
+    """The scars and rules that match a query."""
+
+    query: str
+    has_rules: bool
+    total_count: int
+    pinned_rules: list[Rule]
+    invariants: list[Scar]
+
+
+class TopAnswer(_Answer):
+    """The places that broke most."""
+
+    path: str
+    total_count: int
+    places: list[FragilePlace]
+
 
 _NO_INDEX = "Without an index, nobody knows what broke here."
 
@@ -100,7 +218,7 @@ def summarize_top(path: str, spots: Sequence[FragileSpot], *, is_scanned: bool) 
 
 def fit(
     build: Callable[[int, int], dict[str, Any]], total: int, *, limit: int | None, offset: int
-) -> dict[str, Any]:
+) -> Any:
     """Build an answer with the entries from `start` to `end`, and say how to get the next ones.
 
     With a `limit`, the answer has that many entries, however long they are. Without one, it has as
@@ -136,10 +254,10 @@ def shorten(title: str) -> str:
     return title if len(title) <= _MAX_TITLE_LENGTH else title[: _MAX_TITLE_LENGTH - 1] + "…"
 
 
-def list_files(result: CheckResult) -> list[dict[str, Any]]:
+def list_files(result: CheckResult) -> list[ChangedFile]:
     """List the changed files, those with warnings first, as far as there is room."""
     with_warnings = {warning.file_path for warning in result.warnings}
-    files: list[dict[str, Any]] = []
+    files: list[ChangedFile] = []
     for target in sorted(result.targets, key=lambda target: target.file_path not in with_warnings):
         files.append(
             {

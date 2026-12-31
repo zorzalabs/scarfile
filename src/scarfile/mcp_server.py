@@ -22,6 +22,13 @@ from scarfile.git_miner import GitMinerError, get_uncommitted_diff, resolve_repo
 from scarfile.index_age import describe_index_age
 from scarfile.mcp_answers import (
     MAX_ENTRIES_ASKED_FOR,
+    DiffAnswer,
+    DiffWarning,
+    Rule,
+    Scar,
+    SearchAnswer,
+    SymbolAnswer,
+    TopAnswer,
     fit,
     list_files,
     shorten,
@@ -167,7 +174,7 @@ def _load_pinned_rules(ctx: _RepoContext) -> list[PinnedRule]:
         )
 
 
-def _serialize_rule(rule: PinnedRule) -> dict[str, Any]:
+def _serialize_rule(rule: PinnedRule) -> Rule:
     return {
         "id": rule.id,
         "file_path": rule.file_path,
@@ -180,7 +187,7 @@ def _serialize_rule(rule: PinnedRule) -> dict[str, Any]:
     }
 
 
-def _serialize_invariant(detail: InvariantDetail) -> dict[str, Any]:
+def _serialize_invariant(detail: InvariantDetail) -> Scar:
     inv = detail.invariant
     return {
         "file_path": inv.file_path,
@@ -260,7 +267,7 @@ def check_symbol_invariants(
     limit: int | None = None,
     offset: int = 0,
     repo_path: str = ".",
-) -> dict[str, Any]:
+) -> SymbolAnswer:
     """Inspect historical bugfix scars and pinned invariant rules for a file or AST symbol.
 
     Call this tool BEFORE editing or refactoring fragile functions, methods, or classes
@@ -355,7 +362,7 @@ def check_diff_risk(
     limit: int | None = None,
     offset: int = 0,
     repo_path: str = ".",
-) -> dict[str, Any]:
+) -> DiffAnswer:
     """Check uncommitted changes, or a diff, against AST-anchored scars and pinned invariant rules.
 
     Call this tool without a diff before committing or finalizing changes to verify whether they
@@ -388,7 +395,7 @@ def check_diff_risk(
     except (BrokenFileError, GitMinerError) as exc:
         raise ToolError(str(exc)) from exc
 
-    warnings = [
+    warnings: list[DiffWarning] = [
         {
             "kind": warning.kind,
             "severity": warning.severity,
@@ -430,7 +437,7 @@ def search_repo_scars(
     limit: int | None = None,
     offset: int = 0,
     repo_path: str = ".",
-) -> dict[str, Any]:
+) -> SearchAnswer:
     """Search mined git-history scars (FTS5) and pinned invariant rules across a repository.
 
     Use this tool to find past bugfixes, reverts, race conditions, issue references, or
@@ -483,7 +490,7 @@ def top_fragile_symbols(
     limit: int | None = None,
     offset: int = 0,
     repo_path: str = ".",
-) -> dict[str, Any]:
+) -> TopAnswer:
     """List the functions, classes and files that broke most often and most recently.
 
     Use this tool to find out where to be careful when you start working in an unfamiliar
