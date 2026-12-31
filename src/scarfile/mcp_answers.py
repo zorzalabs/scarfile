@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import json
+from collections.abc import Callable, Sequence
+from typing import Any
 
 from scarfile.checker import CheckResult
 from scarfile.explain import describe_history
 from scarfile.ranking import FragileSpot
 from scarfile.store import PinnedRule
+
+# An agent reads every character, so an answer to a plain question stays below this.
+MAX_ANSWER_LENGTH = 4000
+MAX_ENTRIES = 10
+MAX_ENTRIES_ASKED_FOR = 100
+_MAX_TITLE_LENGTH = 200
+_MAX_FILE_LIST_LENGTH = 800
+_MAX_SYMBOLS_PER_FILE = 5
 
 _NO_INDEX = "Without an index, nobody knows what broke here."
 
@@ -72,6 +82,62 @@ def summarize_search(query: str, scar_count: int, rule_count: int, *, is_scanned
     if not scar_count and not rule_count:
         return f"Nothing in the history or the pinned rules matches '{query}'. Try fewer words."
     return f"{_count(scar_count, 'scar')} and {_count(rule_count, 'pinned rule')} found for '{query}'."
+
+
+def fit(
+    build: Callable[[int, int], dict[str, Any]], total: int, *, limit: int | None, offset: int
+) -> dict[str, Any]:
+    """Build an answer with the entries from `start` to `end`, and say how to get the next ones.
+
+    With a `limit`, the answer has that many entries, however long they are. Without one, it has as
+    many as fit, but at least one. Otherwise, the next offset would never get past a long entry.
+    """
+    start = min(max(0, offset), total)
+    shown = min(total - start, MAX_ENTRIES if limit is None else limit)
+    while True:
+        end = start + shown
+        answer = build(start, end)
+        answer["next_offset"] = end if shown and end < total else None
+        if shown < total:
+            answer["summary"] += _describe_page(start, end, total)
+        if limit is not None or shown <= 1 or _length(answer) <= MAX_ANSWER_LENGTH:
+            return answer
+        shown -= 1
+
+
+def _describe_page(start: int, end: int, total: int) -> str:
+    if start == end:
+        return f" None of the {total} entries are shown."
+    page = f" Entries {start + 1} to {end} of {total} are shown, most important first."
+    return page if end == total else f"{page} For more, call this again with offset {end}."
+
+
+def _length(answer: dict[str, Any]) -> int:
+    # The server sends it with the same indentation.
+    return len(json.dumps(answer, indent=2, ensure_ascii=False))
+
+
+def shorten(title: str) -> str:
+    """Cut an extremely long commit title. `git show` has the rest."""
+    return title if len(title) <= _MAX_TITLE_LENGTH else title[: _MAX_TITLE_LENGTH - 1] + "…"
+
+
+def list_files(result: CheckResult) -> list[dict[str, Any]]:
+    """List the changed files, those with warnings first, as far as there is room."""
+    with_warnings = {warning.file_path for warning in result.warnings}
+    files: list[dict[str, Any]] = []
+    for target in sorted(result.targets, key=lambda target: target.file_path not in with_warnings):
+        files.append(
+            {
+                "file_path": target.file_path,
+                "touched_symbols": list(target.touched_symbols[:_MAX_SYMBOLS_PER_FILE]),
+                "touched_symbol_count": len(target.touched_symbols),
+            }
+        )
+        if len(files) > 1 and _length({"files": files}) > _MAX_FILE_LIST_LENGTH:
+            files.pop()
+            break
+    return files
 
 
 def _count(number: int, noun: str) -> str:

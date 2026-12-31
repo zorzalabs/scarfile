@@ -6,7 +6,7 @@ import logging
 import os
 import sqlite3
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,7 +20,15 @@ from scarfile.checker import check_repository, parse_unified_diff
 from scarfile.explain import rules_that_apply
 from scarfile.git_miner import GitMinerError, get_uncommitted_diff, resolve_repo_root
 from scarfile.index_age import describe_index_age
-from scarfile.mcp_answers import summarize_check, summarize_search, summarize_target
+from scarfile.mcp_answers import (
+    MAX_ENTRIES_ASKED_FOR,
+    fit,
+    list_files,
+    shorten,
+    summarize_check,
+    summarize_search,
+    summarize_target,
+)
 from scarfile.pinned_rules import follow_renames
 from scarfile.ranking import rank_scars, rank_spots, severity_of
 from scarfile.store import (
@@ -174,31 +182,46 @@ def _serialize_rule(rule: PinnedRule) -> dict[str, Any]:
 def _serialize_invariant(detail: InvariantDetail) -> dict[str, Any]:
     inv = detail.invariant
     return {
-        "id": inv.id,
         "file_path": inv.file_path,
         "symbol_id": inv.symbol_id,
         "signal_type": inv.signal_type,
         "severity": severity_of(inv.signal_type),
         "confidence": inv.confidence,
-        "summary": inv.summary,
+        "summary": shorten(inv.summary),
         "commit_hash": inv.commit_hash,
-        "commit_subject": detail.commit_subject,
-        "author_name": detail.author_name,
         "authored_at": detail.authored_at,
+    }
+
+
+def _check_limit(limit: int | None) -> int | None:
+    if limit is not None and limit < 1:
+        raise ToolError("limit has to be 1 or more.")
+    return min(limit, MAX_ENTRIES_ASKED_FOR) if limit is not None else None
+
+
+def _page(
+    rules: Sequence[PinnedRule], scars: Sequence[InvariantDetail], start: int, end: int
+) -> dict[str, list[dict[str, Any]]]:
+    """Return the entries from `start` to `end`, counting the rules first."""
+    first_scar = max(0, start - len(rules))
+    return {
+        "pinned_rules": [_serialize_rule(rule) for rule in rules[start:end]],
+        "invariants": [
+            _serialize_invariant(detail) for detail in scars[first_scar : max(0, end - len(rules))]
+        ],
     }
 
 
 def _match_pinned_rules_for_query(
     rules: list[PinnedRule],
     query: str,
-    limit: int,
 ) -> list[PinnedRule]:
     tokens = [
         tok.rstrip("*").lower()
         for tok in query.split()
         if tok.rstrip("*").strip()
     ]
-    if not tokens or limit <= 0:
+    if not tokens:
         return []
 
     phrase = " ".join(tokens)
@@ -213,7 +236,7 @@ def _match_pinned_rules_for_query(
     # Within the same relevance rank, show newest rules first.
     scored.sort(key=lambda item: item[1], reverse=True)
     scored.sort(key=lambda item: item[0])
-    return [item[2] for item in scored[:limit]]
+    return [item[2] for item in scored]
 
 
 mcp = MCPServer(
@@ -232,6 +255,8 @@ mcp = MCPServer(
 def check_symbol_invariants(
     file_path: str,
     symbol_name: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
     repo_path: str = ".",
 ) -> dict[str, Any]:
     """Inspect historical bugfix scars and pinned invariant rules for a file or AST symbol.
@@ -244,8 +269,12 @@ def check_symbol_invariants(
     Args:
         file_path: Repo-relative (or absolute) path to the file, or `<file>::<symbol>`.
         symbol_name: Optional function, class, method name, qualname, or symbol_id to filter by.
+        limit: How many entries to return, at most 100. By default, the most important ones that
+            fit into a short answer.
+        offset: Skip this many entries. An answer that isn't complete gives you the `next_offset`.
         repo_path: Path to the target git repository (defaults to current working directory).
     """
+    limit = _check_limit(limit)
     ctx = _resolve_repo_context(repo_path)
     raw_file, _, symbol = file_path.partition("::")
     if symbol_name:
@@ -291,31 +320,38 @@ def check_symbol_invariants(
         scar.invariant.commit_hash for scar in scars if scar.invariant.id not in ids
     }
 
-    return {
-        "summary": summarize_target(
-            f"{target_file}::{symbol}" if symbol else target_file,
-            history,
-            rules,
-            around_count=len(around_commits),
-            is_scanned=ctx.db_exists,
-        ),
-        "repo_root": str(ctx.repo_root),
-        "file_path": target_file,
-        "symbol_name": symbol or None,
-        "scanned": ctx.db_exists,
-        "has_rules": ctx.rules_exists,
-        "risk_level": history.risk if history else "none",
-        "total_count": len(rules) + len(scars),
-        "pinned_rules": [_serialize_rule(rule) for rule in rules],
-        "invariants": [_serialize_invariant(detail) for detail in scars],
-        "auto_hint": ctx.auto_hint,
-    }
+    summary = summarize_target(
+        f"{target_file}::{symbol}" if symbol else target_file,
+        history,
+        rules,
+        around_count=len(around_commits),
+        is_scanned=ctx.db_exists,
+    )
+    auto_hint = ctx.auto_hint
+
+    def build(start: int, end: int) -> dict[str, Any]:
+        return {
+            "summary": summary,
+            "auto_hint": auto_hint,
+            "repo_root": str(ctx.repo_root),
+            "file_path": target_file,
+            "symbol_name": symbol or None,
+            "scanned": ctx.db_exists,
+            "has_rules": ctx.rules_exists,
+            "risk_level": history.risk if history else "none",
+            "total_count": len(rules) + len(scars),
+            **_page(rules, scars, start, end),
+        }
+
+    return fit(build, len(rules) + len(scars), limit=limit, offset=offset)
 
 
 @mcp.tool(annotations=_READ_ONLY_ANNOTATIONS)
 def check_diff_risk(
     diff_text: str | None = None,
     staged: bool = False,
+    limit: int | None = None,
+    offset: int = 0,
     repo_path: str = ".",
 ) -> dict[str, Any]:
     """Check uncommitted changes, or a diff, against AST-anchored scars and pinned invariant rules.
@@ -331,8 +367,12 @@ def check_diff_risk(
         diff_text: Unified diff text, such as a proposed patch. Leave it out to check everything in
             the repository that isn't committed yet.
         staged: Without a diff, check only what is staged for the next commit.
+        limit: How many warnings to return, at most 100. By default, the most important ones that
+            fit into a short answer.
+        offset: Skip this many warnings. An answer that isn't complete gives you the `next_offset`.
         repo_path: Path to the target git repository (defaults to current working directory).
     """
+    limit = _check_limit(limit)
     ctx = _resolve_repo_context(repo_path)
     if diff_text is not None and staged:
         raise ToolError("Pass either diff_text or staged, not both.")
@@ -354,8 +394,7 @@ def check_diff_risk(
             "confidence": warning.confidence,
             "file_path": warning.file_path,
             "symbol_id": warning.symbol_id,
-            "matched_via": warning.matched_via,
-            "message": warning.message,
+            "message": warning.message if warning.rule_id else shorten(warning.message),
             "rule_id": warning.rule_id,
             "commit_hash": warning.commit_hash,
             "authored_at": warning.authored_at,
@@ -363,31 +402,31 @@ def check_diff_risk(
         for warning in result.warnings
     ]
 
-    return {
-        "summary": summarize_check(result),
-        "repo_root": str(ctx.repo_root),
-        "scanned": ctx.db_exists,
-        "has_rules": ctx.rules_exists,
-        "risk_level": result.risk or "none",
-        "modified_files": [
-            {
-                "file_path": target.file_path,
-                "touched_symbols": list(target.touched_symbols),
-                "hunk_count": target.hunk_count,
-            }
-            for target in result.targets
-        ],
-        "warning_count": len(warnings),
-        "reviewed_count": len(result.reviewed),
-        "warnings": warnings,
-        "auto_hint": ctx.auto_hint,
-    }
+    auto_hint = ctx.auto_hint
+
+    def build(start: int, end: int) -> dict[str, Any]:
+        return {
+            "summary": summarize_check(result),
+            "auto_hint": auto_hint,
+            "repo_root": str(ctx.repo_root),
+            "scanned": ctx.db_exists,
+            "has_rules": ctx.rules_exists,
+            "risk_level": result.risk or "none",
+            "modified_file_count": len(result.targets),
+            "modified_files": list_files(result),
+            "warning_count": len(warnings),
+            "reviewed_count": len(result.reviewed),
+            "warnings": warnings[start:end],
+        }
+
+    return fit(build, len(warnings), limit=limit, offset=offset)
 
 
 @mcp.tool(annotations=_READ_ONLY_ANNOTATIONS)
 def search_repo_scars(
     query: str,
-    limit: int = 10,
+    limit: int | None = None,
+    offset: int = 0,
     repo_path: str = ".",
 ) -> dict[str, Any]:
     """Search mined git-history scars (FTS5) and pinned invariant rules across a repository.
@@ -396,47 +435,44 @@ def search_repo_scars(
     pinned rules related to a concept, error message, subsystem, or symbol name.
 
     Args:
-        query: Free-text search query (supports prefix terms ending with `*`).
-        limit: Maximum number of mined invariants (and pinned rules) to return (default 10).
+        query: Free-text search query (supports prefix terms ending with `*`). An entry has to
+            contain every word.
+        limit: How many entries to return, at most 100. By default, the most important ones that
+            fit into a short answer.
+        offset: Skip this many entries. An answer that isn't complete gives you the `next_offset`.
         repo_path: Path to the target git repository (defaults to current working directory).
     """
+    limit = _check_limit(limit)
     ctx = _resolve_repo_context(repo_path)
-    clamped_limit = max(0, min(int(limit), 100))
     cleaned_query = query.strip()
 
-    matched_rules = _match_pinned_rules_for_query(
-        _load_pinned_rules(ctx),
-        cleaned_query,
-        clamped_limit,
-    )
-
-    matched_invariants: list[InvariantDetail] = []
+    rules = _match_pinned_rules_for_query(_load_pinned_rules(ctx), cleaned_query)
+    scars: list[InvariantDetail] = []
     if ctx.db_exists:
         with _reading_index(), ScarStore(ctx.db_path) as store:
-            # The text search picks the matches, the ranking puts them in order.
-            found = store.search_invariants(cleaned_query, limit=clamped_limit)
-        # Hotspots only sum up the others.
-        matched_invariants = [
-            scar.detail for scar in rank_scars(found) if scar.detail.invariant.signal_type != "hotspot"
+            found = store.search_invariants(cleaned_query, limit=-1)
+        scars = [
+            scar.detail
+            for scar in rank_scars(found)
+            # Hotspots only sum up the others.
+            if scar.detail.invariant.signal_type != "hotspot"
         ]
+    summary = summarize_search(cleaned_query, len(scars), len(rules), is_scanned=ctx.db_exists)
+    auto_hint = ctx.auto_hint
 
-    serialized_rules = [_serialize_rule(r) for r in matched_rules]
-    serialized_invariants = [_serialize_invariant(d) for d in matched_invariants]
+    def build(start: int, end: int) -> dict[str, Any]:
+        return {
+            "summary": summary,
+            "auto_hint": auto_hint,
+            "repo_root": str(ctx.repo_root),
+            "query": cleaned_query,
+            "scanned": ctx.db_exists,
+            "has_rules": ctx.rules_exists,
+            "total_count": len(rules) + len(scars),
+            **_page(rules, scars, start, end),
+        }
 
-    return {
-        "summary": summarize_search(
-            cleaned_query, len(matched_invariants), len(matched_rules), is_scanned=ctx.db_exists
-        ),
-        "repo_root": str(ctx.repo_root),
-        "query": cleaned_query,
-        "limit": clamped_limit,
-        "scanned": ctx.db_exists,
-        "has_rules": ctx.rules_exists,
-        "total_count": len(serialized_rules) + len(serialized_invariants),
-        "pinned_rules": serialized_rules,
-        "invariants": serialized_invariants,
-        "auto_hint": ctx.auto_hint,
-    }
+    return fit(build, len(rules) + len(scars), limit=limit, offset=offset)
 
 
 def run_stdio_server() -> None:

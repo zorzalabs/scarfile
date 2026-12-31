@@ -219,8 +219,9 @@ def test_mcp_stdio_list_tools_and_all_three_tools_on_scanned_repo(tmp_path: Path
                     {"query": "auth", "limit": 1, "repo_path": str(repo)},
                 )
             )
-            assert len(limited_res["invariants"]) <= 1
-            assert len(limited_res["pinned_rules"]) <= 1
+            assert len(limited_res["pinned_rules"]) == 1
+            assert limited_res["invariants"] == []
+            assert limited_res["next_offset"] == 1
 
     asyncio.run(_exercise_mcp())
 
