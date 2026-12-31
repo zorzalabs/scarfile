@@ -21,6 +21,7 @@ CALLS: dict[str, dict[str, Any]] = {
     "check_symbol_invariants": {"file_path": "app.py"},
     "check_diff_risk": {"diff_text": DIFF.format(path="app.py")},
     "search_repo_scars": {"query": "number"},
+    "top_fragile_symbols": {},
 }
 
 
@@ -69,6 +70,13 @@ def test_a_path_outside_of_the_repository_is_refused(repo: Path, tmp_path: Path,
     message = _error("check_symbol_invariants", {"file_path": path, "repo_path": str(repo)})
 
     assert "outside of the repository" in message
+
+
+def test_top_refuses_paths_that_are_outside_or_missing(repo: Path) -> None:
+    assert "outside" in _error("top_fragile_symbols", {"path": "..", "repo_path": str(repo)})
+    assert "no file or directory called lib" in _error(
+        "top_fragile_symbols", {"path": "lib", "repo_path": str(repo)}
+    )
 
 
 def test_a_diff_with_a_path_outside_of_the_repository_is_refused(repo: Path) -> None:

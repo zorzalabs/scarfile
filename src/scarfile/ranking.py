@@ -216,6 +216,18 @@ def is_since(detail: InvariantDetail, start: datetime) -> bool:
     return date is not None and date >= start
 
 
+def scars_in_path(details: Sequence[InvariantDetail], path: str) -> list[InvariantDetail]:
+    """Return the scars in a file or directory. An empty path or "." is the whole repository."""
+    path = path.rstrip("/")
+    if path in ("", "."):
+        return list(details)
+    return [
+        detail
+        for detail in details
+        if detail.invariant.file_path == path or detail.invariant.file_path.startswith(f"{path}/")
+    ]
+
+
 def _recency(date: datetime | None, now: datetime, half_life_days: float) -> float:
     if date is None:
         return 0.0

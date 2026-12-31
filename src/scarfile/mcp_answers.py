@@ -84,6 +84,20 @@ def summarize_search(query: str, scar_count: int, rule_count: int, *, is_scanned
     return f"{_count(scar_count, 'scar')} and {_count(rule_count, 'pinned rule')} found for '{query}'."
 
 
+def summarize_top(path: str, spots: Sequence[FragileSpot], *, is_scanned: bool) -> str:
+    """Say how many places broke, and which is the most fragile."""
+    where = "the repository" if path in ("", ".") else path
+    if not is_scanned:
+        return _NO_INDEX
+    if not spots:
+        return f"Nothing broke in {where} in the history that was scanned."
+    worst = spots[0]
+    return (
+        f"{_count(len(spots), 'place')} in {where} broke before. The most fragile is "
+        f"{worst.symbol_id or worst.file_path}, {worst.risk} risk. {describe_history(worst)}"
+    )
+
+
 def fit(
     build: Callable[[int, int], dict[str, Any]], total: int, *, limit: int | None, offset: int
 ) -> dict[str, Any]:

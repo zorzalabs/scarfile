@@ -22,6 +22,7 @@ CALLS: dict[str, dict[str, Any]] = {
     "check_symbol_invariants": {"file_path": FILES[0]},
     "check_diff_risk": {},
     "search_repo_scars": {"query": "number"},
+    "top_fragile_symbols": {},
 }
 
 
@@ -53,7 +54,8 @@ def _call(tool: str, repo: Path, **arguments: Any) -> tuple[dict[str, Any], int]
 
 
 def _entries(answer: dict[str, Any]) -> list[str]:
-    entries = [*answer.get("pinned_rules", []), *answer.get("invariants", answer.get("warnings", []))]
+    lists = ("pinned_rules", "invariants", "warnings", "places")
+    entries = [entry for name in lists for entry in answer.get(name, [])]
     return [f"{entry['symbol_id']} {entry.get('commit_hash') or entry.get('id')}" for entry in entries]
 
 

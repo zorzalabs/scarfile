@@ -64,6 +64,7 @@ from scarfile.ranking import (
     RankedScar,
     is_since,
     rank_spots,
+    scars_in_path,
 )
 from scarfile.reviews import (
     DEFAULT_REVIEWS_RELATIVE_PATH,
@@ -744,14 +745,7 @@ def top(
     with ScarStore(db_path) as store:
         details = store.get_all_invariants()
     if path is not None:
-        target = _resolve_target_file(path, repo_root).rstrip("/")
-        if target not in ("", "."):
-            details = [
-                detail
-                for detail in details
-                if detail.invariant.file_path == target
-                or detail.invariant.file_path.startswith(f"{target}/")
-            ]
+        details = scars_in_path(details, _resolve_target_file(path, repo_root))
     if since is not None:
         details = [detail for detail in details if is_since(detail, since)]
 

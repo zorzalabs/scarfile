@@ -28,9 +28,10 @@ from scarfile.mcp_answers import (
     summarize_check,
     summarize_search,
     summarize_target,
+    summarize_top,
 )
 from scarfile.pinned_rules import follow_renames
-from scarfile.ranking import rank_scars, rank_spots, severity_of
+from scarfile.ranking import rank_scars, rank_spots, scars_in_path, severity_of
 from scarfile.store import (
     DEFAULT_DB_RELATIVE_PATH,
     DEFAULT_RULES_RELATIVE_PATH,
@@ -245,7 +246,8 @@ mcp = MCPServer(
         "Local read-only repository memory of historical bugfixes, reverts, race conditions, "
         "workarounds, and human-pinned invariant rules. Always call check_symbol_invariants "
         "before editing or refactoring fragile functions, call check_diff_risk before finalizing "
-        "a patch, and use search_repo_scars to search past incidents."
+        "a patch, use search_repo_scars to search past incidents, and use top_fragile_symbols to "
+        "see where a repository breaks most. Read the summary of an answer first."
     ),
     log_level="WARNING",
 )
@@ -473,6 +475,62 @@ def search_repo_scars(
         }
 
     return fit(build, len(rules) + len(scars), limit=limit, offset=offset)
+
+
+@mcp.tool(annotations=_READ_ONLY_ANNOTATIONS)
+def top_fragile_symbols(
+    path: str = ".",
+    limit: int | None = None,
+    offset: int = 0,
+    repo_path: str = ".",
+) -> dict[str, Any]:
+    """List the functions, classes and files that broke most often and most recently.
+
+    Use this tool to find out where to be careful when you start working in an unfamiliar
+    repository or directory, or to choose what to test or refactor first.
+
+    Args:
+        path: Only list places in this file or directory.
+        limit: How many places to return, at most 100. By default, the most important ones that
+            fit into a short answer.
+        offset: Skip this many places. An answer that isn't complete gives you the `next_offset`.
+        repo_path: Path to the target git repository (defaults to current working directory).
+    """
+    limit = _check_limit(limit)
+    ctx = _resolve_repo_context(repo_path)
+    target = _path_in_repo(path, ctx.repo_root)
+    details: list[InvariantDetail] = []
+    if ctx.db_exists:
+        with _reading_index(), ScarStore(ctx.db_path) as store:
+            details = scars_in_path(store.get_all_invariants(), target)
+    if not details and not (ctx.repo_root / target).exists():
+        raise ToolError(f"There is no file or directory called {target}.")
+    spots = rank_spots(details)
+    summary = summarize_top(target, spots, is_scanned=ctx.db_exists)
+    auto_hint = ctx.auto_hint
+
+    def build(start: int, end: int) -> dict[str, Any]:
+        return {
+            "summary": summary,
+            "auto_hint": auto_hint,
+            "repo_root": str(ctx.repo_root),
+            "path": target,
+            "scanned": ctx.db_exists,
+            "total_count": len(spots),
+            "places": [
+                {
+                    "file_path": spot.file_path,
+                    "symbol_id": spot.symbol_id,
+                    "risk_level": spot.risk,
+                    "break_count": len(spot.scars),
+                    "reason": spot.reason,
+                    "last_date": spot.last_date,
+                }
+                for spot in spots[start:end]
+            ],
+        }
+
+    return fit(build, len(spots), limit=limit, offset=offset)
 
 
 def run_stdio_server() -> None:

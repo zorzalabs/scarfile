@@ -37,8 +37,8 @@ def _parse_tool_payload(call_result: Any) -> dict[str, Any]:
     return json.loads(call_result.content[0].text)
 
 
-def test_mcp_stdio_list_tools_and_all_three_tools_on_scanned_repo(tmp_path: Path) -> None:
-    """End-to-end stdio MCP test covering tool listing and all 3 tools on a scanned repo."""
+def test_mcp_stdio_list_tools_and_every_tool_on_scanned_repo(tmp_path: Path) -> None:
+    """End-to-end stdio MCP test covering tool listing and the tools on a scanned repo."""
     repo = init_repo(tmp_path / "scanned_mcp_repo")
 
     v1 = (
@@ -127,6 +127,7 @@ def test_mcp_stdio_list_tools_and_all_three_tools_on_scanned_repo(tmp_path: Path
                 "check_symbol_invariants",
                 "check_diff_risk",
                 "search_repo_scars",
+                "top_fragile_symbols",
             }
             for tool in tools_by_name.values():
                 assert tool.description and len(tool.description.strip()) > 20
@@ -212,6 +213,15 @@ def test_mcp_stdio_list_tools_and_all_three_tools_on_scanned_repo(tmp_path: Path
             assert search_res["auto_hint"] is None
             assert len(search_res["pinned_rules"]) == 1
             assert any("#101" in i["summary"] for i in search_res["invariants"])
+
+            # 7. top_fragile_symbols lists the reverted function before the one with a bugfix.
+            top_res = _parse_tool_payload(
+                await session.call_tool("top_fragile_symbols", {"repo_path": str(repo)})
+            )
+            assert [place["symbol_id"] for place in top_res["places"]] == [
+                "src/auth.py::AuthService.verify",
+                "src/auth.py::AuthService.logout",
+            ]
 
             limited_res = _parse_tool_payload(
                 await session.call_tool(
@@ -392,7 +402,7 @@ def test_mcp_cli_stdout_hygiene_emits_only_valid_jsonrpc_frames() -> None:
         proc.stdin.write(json.dumps(list_tools_req) + "\n")
         proc.stdin.flush()
 
-        # 4. Read tools/list response line and assert valid JSON-RPC (id == 2) with all 3 tools.
+        # 4. Read tools/list response line and assert valid JSON-RPC (id == 2) with every tool.
         tools_line = _next_stdout_line("tools/list response")
         tools_frame = json.loads(tools_line)
         assert isinstance(tools_frame, dict), f"Non-object JSON line on stdout: {tools_line!r}"
@@ -407,6 +417,7 @@ def test_mcp_cli_stdout_hygiene_emits_only_valid_jsonrpc_frames() -> None:
             "check_symbol_invariants",
             "check_diff_risk",
             "search_repo_scars",
+            "top_fragile_symbols",
         }
 
         # 5. Close stdin, wait for exit, and drain any remaining stdout.

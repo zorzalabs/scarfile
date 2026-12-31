@@ -15,12 +15,14 @@ from scarfile.mcp_server import (
     check_diff_risk,
     check_symbol_invariants,
     search_repo_scars,
+    top_fragile_symbols,
 )
 
 ASK: dict[str, Callable[[str], dict[str, Any]]] = {
     "check_symbol_invariants": lambda repo: check_symbol_invariants("app.py", repo_path=repo),
     "check_diff_risk": lambda repo: check_diff_risk(repo_path=repo),
     "search_repo_scars": lambda repo: search_repo_scars("number", repo_path=repo),
+    "top_fragile_symbols": lambda repo: top_fragile_symbols(repo_path=repo),
 }
 
 
