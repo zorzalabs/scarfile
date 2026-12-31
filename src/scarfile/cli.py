@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shlex
+import sqlite3
 import sys
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
@@ -84,6 +85,7 @@ from scarfile.store import (
     ScarStore,
     StoreStats,
     canonicalize_symbol_id,
+    describe_index_error,
     is_index_outdated,
     is_part_of,
     normalize_repo_path,
@@ -100,6 +102,9 @@ class _ScarfileGroup(TyperGroup):
             return super().invoke(ctx)
         except BrokenFileError as exc:
             _print_error(exc)
+            raise typer.Exit(code=1) from exc
+        except sqlite3.Error as exc:
+            _print_error(describe_index_error(exc))
             raise typer.Exit(code=1) from exc
 
 

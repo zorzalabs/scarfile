@@ -1,4 +1,4 @@
-"""Commands that read a broken `.scarfile/rules.json`."""
+"""Commands that read a broken file in `.scarfile/`."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 
 from scarfile.cli import app
 from scarfile.mcp_server import check_symbol_invariants
-from scarfile.store import DEFAULT_RULES_RELATIVE_PATH
+from scarfile.store import DEFAULT_DB_RELATIVE_PATH, DEFAULT_RULES_RELATIVE_PATH
 
 CONFLICT = "[\n<<<<<<< HEAD\n  {}\n=======\n>>>>>>> branch\n]\n"
 
@@ -64,6 +64,20 @@ def test_other_broken_rules_are_named_too(repo: Path, content: bytes, reason: st
 
     assert result.exit_code == 1, result.output
     assert reason in result.stderr
+
+
+@pytest.mark.parametrize("command", ["scan", "check", "explain", "status", "top"])
+def test_every_command_names_a_damaged_index(repo: Path, command: str) -> None:
+    index = repo / DEFAULT_DB_RELATIVE_PATH
+    index.parent.mkdir()
+    index.write_bytes(b"this is not a database" * 100)
+    target = {"scan": [str(repo)], "explain": ["app.py", "--repo", str(repo)]}
+
+    result = CliRunner().invoke(app, [command, *target.get(command, ["--repo", str(repo)])])
+
+    assert result.exit_code == 1, result.output
+    assert "The index is damaged" in result.stderr
+    assert "Delete .scarfile/scarfile.db" in result.stderr
 
 
 def test_the_mcp_server_keeps_answering(repo: Path) -> None:

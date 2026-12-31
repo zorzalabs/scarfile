@@ -101,6 +101,13 @@ class BrokenFileError(ValueError):
     """Raised when a JSON file in `.scarfile/` can't be read."""
 
 
+def describe_index_error(error: sqlite3.Error) -> str:
+    """Say what to do about an index that SQLite can't use."""
+    if isinstance(error, sqlite3.OperationalError):
+        return f"Can't use the index: {error}. Another scarfile may be using it, so try again."
+    return f"The index is damaged: {error}. Delete .scarfile/scarfile.db and run `scarfile scan`."
+
+
 def load_json_list(path: Path) -> list[dict[str, object]]:
     """Read a JSON list of objects. A missing or empty file counts as an empty list."""
     if not path.exists():
