@@ -62,7 +62,7 @@ scarfile explain auth/session.py
 scarfile explain auth/session.py::refresh_session
 
 # See what one commit fixed, and where
-scarfile explain 0aaf232b --diff
+scarfile explain 93866506 --diff
 
 # List the functions and files that broke most
 scarfile top
@@ -74,7 +74,7 @@ scarfile pin auth/session.py::refresh_session "Hold _session_lock across token l
 scarfile rules
 
 # Remove a pinned rule by its ID
-scarfile unpin 38fc51cdac8e
+scarfile unpin aa2b44bda41c
 
 # Check staged changes against mined scars and pinned rules (non-zero exit on warnings)
 scarfile check --staged --strict
@@ -86,16 +86,16 @@ scarfile check --staged --strict
 
 ```text
 auth/session.py::refresh_session: high risk
-Broke 2 times, last on 2026-12-27: 1 race condition, 1 revert.
+Broke 2 times, last on 2027-01-01: 1 race condition, 1 revert.
 1 pinned rule to keep.
 
 Pinned rules
-  demo0001lock  refresh_session: Hold _session_lock across lookup and token rotation; unlocked
-                pre-check caused prod 401s
+  aa2b44bda41c  refresh_session: Hold _session_lock across lookup and token
+                rotation; unlocked pre-check caused prod 401s
 
-refresh_session  1 race condition, 1 revert, last 2026-12-27
-  b8a13e5e  2026-12-27  revert  Revert "perf(auth): check session map before acquiring lock in
-                                refresh_session"
+refresh_session  1 race condition, 1 revert, last 2027-01-01
+  93866506  2027-01-01  revert  Revert "perf(auth): check session map before
+                                acquiring lock in refresh_session"
     @@ -26,10 +26,10 @@ def issue_session(user_id: str, ttl_seconds: int = 3600) -> dict[str, object]:
 
      def refresh_session(session_id: str, ttl_seconds: int = 3600) -> dict[str, object]:
@@ -158,24 +158,26 @@ In a slow-moving project, `--half-life 1095` lets a scar keep half its weight fo
 
 ### Example warning
 
-Someone once dropped a lock from `refresh_session`, and the commit had to be reverted. When you stage a new change to that function, `scarfile check --staged` prints:
+Someone once dropped a lock from `refresh_session`, and the commit had to be reverted. When you stage a new change to that function, `scarfile check --staged` prints this below a short summary:
 
 ```text
-┏━━━━━━━━━━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃ Source         ┃ Conf. ┃ Target                           ┃ Ref          ┃ Warning                           ┃
-┡━━━━━━━━━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
-│ pinned         │  100% │ auth/session.py::refresh_session │ 38fc51cdac8e │ Hold _session_lock across lookup  │
-│                │       │                                  │              │ and token rotation; unlocked      │
-│                │       │                                  │              │ pre-check caused prod 401s        │
-├────────────────┼───────┼──────────────────────────────────┼──────────────┼───────────────────────────────────┤
-│ revert         │   95% │ auth/session.py::refresh_session │ 0aaf232b     │ Revert "perf(auth): check session │
-│                │       │                                  │              │ map before acquiring lock in      │
-│                │       │                                  │              │ refresh_session"                  │
-├────────────────┼───────┼──────────────────────────────────┼──────────────┼───────────────────────────────────┤
-│ race_condition │   94% │ auth/session.py::refresh_session │ 4091d15c     │ fix(auth): fix race condition in  │
-│                │       │                                  │              │ refresh_session during concurrent │
-│                │       │                                  │              │ token refresh                     │
-└────────────────┴───────┴──────────────────────────────────┴──────────────┴───────────────────────────────────┘
+┏━━━━━━━━━━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Source         ┃ Conf. ┃ Target                           ┃ Ref          ┃ Warning                            ┃
+┡━━━━━━━━━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ pinned         │  100% │ auth/session.py::refresh_session │ aa2b44bda41c │ Hold _session_lock across lookup   │
+│                │       │                                  │              │ and token rotation; unlocked       │
+│                │       │                                  │              │ pre-check caused prod 401s         │
+├────────────────┼───────┼──────────────────────────────────┼──────────────┼────────────────────────────────────┤
+│ revert         │   95% │ auth/session.py::refresh_session │ 93866506     │ Revert "perf(auth): check session  │
+│                │       │                                  │              │ map before acquiring lock in       │
+│                │       │                                  │              │ refresh_session"                   │
+├────────────────┼───────┼──────────────────────────────────┼──────────────┼────────────────────────────────────┤
+│ race_condition │   94% │ auth/session.py::refresh_session │ 9353030d     │ fix(auth): fix race condition in   │
+│                │       │                                  │              │ refresh_session during concurrent  │
+│                │       │                                  │              │ token refresh [also: bugfix]       │
+└────────────────┴───────┴──────────────────────────────────┴──────────────┴────────────────────────────────────┘
+If the change is safe, mark it as reviewed:
+  scarfile ack 93866506 9353030d auth/session.py::refresh_session --reason "..." --staged
 ```
 
 `pinned` rows are rules you wrote with `scarfile pin`. The others come from git history, and `Ref` is the commit to look at. To try it yourself, run [`scripts/make_demo_repo.sh`](https://github.com/zorzalabs/scarfile/blob/main/scripts/make_demo_repo.sh), which builds this example repository in `/tmp/scarfile-demo`, or in the directory you pass to it.
@@ -185,7 +187,7 @@ Someone once dropped a lock from `refresh_session`, and the commit had to be rev
 A scar you have looked at doesn't have to block the commit. Mark it as reviewed and say why:
 
 ```bash
-scarfile ack 0aaf232b auth/session.py::refresh_session --staged --reason "Only the error text changed"
+scarfile ack 93866506 auth/session.py::refresh_session --staged --reason "Only the error text changed"
 git add .scarfile/reviews.json
 ```
 
@@ -265,9 +267,9 @@ For other CI systems and scripts, use `--format json`. In the [example repositor
       "line": 32,
       "end_line": 32,
       "message": "Revert \"perf(auth): check session map before acquiring lock in refresh_session\"",
-      "commit_hash": "9b88440703657e93c6506fed2a18334343e14013",
+      "commit_hash": "93866506b30af47437fc7ab5595827c0ecda3593",
       "rule_id": null,
-      "authored_at": "2026-12-29T10:09:48+01:00"
+      "authored_at": "2027-01-01T17:34:13+01:00"
     }
   ],
   "reviewed": [],
