@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2027-01-01
+
+**Run `scarfile scan` once in each repository after upgrading.** It rebuilds the index. Until then, `check`, `explain` and the MCP server still use the old one, and say so. If you run scarfile with `uvx`, get the new version with `uvx scarfile@latest scan`, because `uvx scarfile` keeps using the one it downloaded before.
 
 ### Behaviour changes
 
@@ -8,8 +10,8 @@ Check these before you upgrade, especially if a script or CI job runs scarfile.
 
 - `check --strict` fails with exit code 3 when the repository was never scanned. Before, it passed without checking anything. If you use the pre-commit hook or `--strict` in CI, run `scarfile scan` first.
 - `explain` fails with exit code 1 for a file or symbol that doesn't exist, and suggests similar names. Before, it said there were no scars.
-- `explain` prints a summary and the scars of each function instead of one long table, and folds what matters less. For `context.go` in gin, that's about 30 lines instead of over 250. If you read the output in a script, use the new `--format json`.
-- `scan` no longer counts history that isn't about fragile code. On the last 600 commits, about two thirds of gin's scars are gone, and over 90% of Flask's. In Go, Rust and Java, the number can still go up, because a fix now leaves a scar on every function it changed instead of one on the file.
+- `explain` prints a summary and the scars of each function instead of one long table, and folds what matters less. If you read the output in a script, use the new `--format json`.
+- `scan` no longer counts history that isn't about fragile code. In Go, Rust and Java, the number of scars can still go up, because a fix now leaves one on every function it changed instead of one on the file.
 - `explain`, `check`, `scan` and the MCP tools show the most important scar first, not the one with the clearest commit message. The order depends on how serious and recent a scar is, and on how often the same place broke. Tests, docs, CI files, `pom.xml`, Gradle files and very large commits count less.
 - In Go, Rust and Java files, and in files with syntax errors, scars belong to a function or type. `check` only warns when you change that one, not for every change in the file.
 - Symbol names can have parentheses, such as `Gson.toJson(Object,Type)`, if a Java or Rust file uses the same name more than once. The name without them still works everywhere.
@@ -23,11 +25,35 @@ Check these before you upgrade, especially if a script or CI job runs scarfile.
 - `check_diff_risk` leaves out scars that were marked as reviewed, and counts them in `reviewed_count`.
 - `check_symbol_invariants` with a symbol also lists the rules for the whole file, and hotspots are no longer in its list or in searches.
 - Some fields of MCP answers are gone: `id`, `commit_subject` and `author_name` of a scar, `matched_via` of a warning, `hunk_count` of a file and `limit` of a search.
-- An index from an older version has to be rebuilt with `scarfile scan`. `check`, `explain` and the MCP server say so.
+
+### Highlights
+
+**Fewer false alarms.** Dependency updates, lock files, changelogs, and commits that only fix typos, docs or types no longer count as fixes. Issue and PR numbers don't either. This is what 0.1.1 and 0.2.0 find in the last 600 commits of three projects:
+
+| | gin (Go) | Flask (Python) | ripgrep (Rust) |
+|---|---|---|---|
+| Commits that left scars | 456 → 126 | 180 → 24 | 287 → 82 |
+| Scars | 1,281 → 781 | 1,311 → 79 | 736 → 1,742 |
+| Scars on a function or type | 0 → 700 | 847 → 50 | 0 → 1,612 |
+| Most fragile file | `go.mod` → `context.go` | `src/flask/app.py`, as before | `CHANGELOG.md` → `gitignore.rs` |
+
+ripgrep has more scars from fewer commits, because each fix is now on the functions it changed.
+
+**Go, Rust and Java.** Scars and pinned rules attach to functions, methods and types, as they already did in Python, TypeScript and JavaScript.
+
+**A shorter `explain`.** It starts with how risky the place is, what broke and which rules apply. For `context.go` in gin, it prints 34 lines instead of 311 (last 600 commits, 80 columns).
+
+**Answers that fit an agent's context.** An MCP answer stays under 4,000 characters, with the most important scars first. In the full history of the same three projects, the longest answer for a file was 526,211 characters, for Flask's `tests/test_basic.py`. Now the longest of the 75 we measured has 3,337.
+
+**Faster scans.** The first scan of gin's whole history takes 3.4 seconds instead of 47, and every scan after that about half a second.
+
+**Made for teams and CI.** Warnings on the changed lines of a pull request, `scarfile ack` for changes that are safe, and a pre-commit hook that works in a fresh clone.
+
+**Tested on Windows, macOS and Linux**, with Python 3.12 to 3.14.
 
 ### New and fixed
 
-- `scan` is much faster. The first scan of gin takes about 4 seconds instead of 20. After that, a scan only looks at new commits and takes half a second. `--reset` reads everything again.
+- `scan` is much faster, and after the first time it only looks at new commits. `--reset` reads everything again.
 - `scan` shows a progress bar while it reads the history. It's on stderr, and only in a terminal.
 - `scarfile status` shows when the last scan was and how many commits the index is behind.
 - An interrupted scan leaves the old index as it was.
@@ -72,11 +98,9 @@ Check these before you upgrade, especially if a script or CI job runs scarfile.
 - `check` finds the scars and rules of files with accents or other non-ASCII characters in their name, and `scan` attaches those scars to functions. Before, `check` found nothing for them.
 - Your git settings, such as `diff.mnemonicPrefix` or an external diff tool, no longer hide warnings. The MCP server also accepts diffs with other prefixes or none.
 - Form feeds and other unusual line separators can no longer shift warnings to the wrong function.
-- Tested on Windows, macOS and Linux with Python 3.12 to 3.14. On Windows, `rules.json` keeps its line endings, and commit titles the console can't show no longer crash the command.
+- On Windows, `rules.json` keeps its line endings, and commit titles the console can't show no longer crash the command.
 - `scarfile rules` lists all pinned rules. Thanks to @shahlal07.
 - `scarfile --version`. Thanks to @shahlal07.
-
-After upgrading, run `scarfile scan` once to rebuild the index.
 
 ## 0.1.1 - 2026-12-23
 
