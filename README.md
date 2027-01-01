@@ -33,6 +33,19 @@ uv tool install scarfile
 pip install scarfile
 ```
 
+### Update
+
+`uvx` keeps using the version it downloaded first. To get the newest one:
+
+```bash
+uvx scarfile@latest scan
+# or, if you installed it
+uv tool upgrade scarfile
+pip install --upgrade scarfile
+```
+
+After an update, run `scarfile scan` once in each repository. If the index has to be rebuilt, that does it.
+
 ## Quickstart
 
 Run from the root of any git repository:
@@ -297,6 +310,8 @@ Claude doesn't always think of asking. With this hook in `.claude/settings.json`
   }
 }
 ```
+
+The hook needs scarfile 0.2.0. If you have used `uvx scarfile` before, run `uvx scarfile@latest --version` first. With an older version, the hook would block every edit.
 
 The hook stops the first edit of a function with a pinned rule or with medium or high risk, and tells Claude what broke there. Claude can then change its edit, or make the same one again, which goes through. That happens once per function and session, and other edits aren't stopped.
 
