@@ -1,6 +1,6 @@
 [project]
 name = "scarfile"
-version = "0.1.1"
+version = "0.2.0"
 description = "Local-first git archaeology CLI and MCP server that anchors past bugfixes and reverts to Tree-sitter AST symbols."
 readme = "README.md"
 license = "MIT"
