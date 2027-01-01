@@ -1,3 +1,5 @@
+# Record the demo from the README. Run it from the root of this repository:
+#   uv run vhs scripts/demo.tape
 Output assets/demo.gif
 
 Set Shell "bash"
@@ -16,33 +18,40 @@ Enter
 Sleep 500ms
 Show
 
-Type "# 1. Scan git history and anchor scars to Tree-sitter AST symbols"
+Type "# 1. Read the git history"
 Enter
 Sleep 400ms
 Type "scarfile scan"
 Enter
-Sleep 2500ms
+Sleep 3500ms
 
-Type "# 2. Check where refresh_session currently lives"
+Hide
+Type "clear"
+Enter
+Show
+Type "# 2. See what broke in refresh_session before, and what to keep"
 Enter
 Sleep 300ms
-Type "grep -n 'def refresh_session' auth/session.py"
+Type "scarfile explain auth/session.py::refresh_session --diff --limit 1"
 Enter
-Sleep 1200ms
+Sleep 7s
 
-Type "# 3. Shift refresh_session down 15 lines and edit its body"
+Hide
+Type "clear"
+Enter
+Show
+Type "# 3. Move the function down 15 lines, change it, and stage it"
 Enter
 Sleep 300ms
 Type `python3 -c 'p="auth/session.py"; s=open(p).read(); open(p,"w").write("\n".join(f"# padding {i}" for i in range(1,16)) + "\n" + s.replace("return dict(record)", "return record"))'`
 Enter
-Sleep 1000ms
-Type "grep -n 'def refresh_session' auth/session.py"
+Sleep 800ms
+Type "git add auth/session.py"
 Enter
-Sleep 1200ms
-
-Type "# 4. Stage the change and run scarfile check --staged"
+Sleep 500ms
+Type "# 4. Check the change. The warnings moved along with the function"
 Enter
 Sleep 300ms
-Type "git add auth/session.py && scarfile check --staged"
+Type "scarfile check --staged"
 Enter
-Sleep 4500ms
+Sleep 7s
