@@ -449,6 +449,7 @@ def extract_issue_refs(text: str) -> tuple[str, ...]:
 
 def _keyword_scores(text: str) -> dict[str, float]:
     """Score the signals whose keywords appear in `text`."""
+    # Temporary line to see an annotation here.
     scores: dict[str, float] = {}
     if _REGRESSION_RE.search(text):
         scores["regression"] = 0.90
@@ -465,6 +466,7 @@ def _keyword_scores(text: str) -> dict[str, float]:
 
 def classify_commit_message(subject: str, body: str = "") -> SignalClassification:
     """Classify a commit's subject and body into fragility/regression signals."""
+    # Temporary line to see an annotation here.
     subject_scores = _keyword_scores(subject)
     if _CONVENTIONAL_FIX_RE.search(subject):
         subject_scores["bugfix"] = 0.80

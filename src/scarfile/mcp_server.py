@@ -54,6 +54,7 @@ from scarfile.store import (
 from scarfile.symbol_names import ancestor_symbol_ids
 from scarfile.targets import describe_unknown, path_in_repo
 
+# Temporary line to see the pinned rule here.
 logger = logging.getLogger("scarfile.mcp_server")
 
 _READ_ONLY_ANNOTATIONS = ToolAnnotations(
