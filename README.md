@@ -41,17 +41,17 @@ Run from the root of any git repository:
 # Index git history into .scarfile/scarfile.db
 scarfile scan
 
-# See if the index is up to date (on main, coming in 0.2.0). Scanning again only looks at new commits
+# See if the index is up to date. Scanning again only looks at new commits
 scarfile status
 
 # See what broke in a file or symbol, and which pinned rules apply
 scarfile explain auth/session.py
 scarfile explain auth/session.py::refresh_session
 
-# See what one commit fixed, and where (on main, coming in 0.2.0)
+# See what one commit fixed, and where
 scarfile explain 0aaf232b --diff
 
-# List the functions and files that broke most (on main, coming in 0.2.0)
+# List the functions and files that broke most
 scarfile top
 
 # Pin a human-authored invariant to a file or AST symbol (.scarfile/rules.json)
@@ -60,7 +60,7 @@ scarfile pin auth/session.py::refresh_session "Hold _session_lock across token l
 # List every pinned rule in .scarfile/rules.json
 scarfile rules
 
-# Remove a pinned rule by its ID (on main, coming in 0.2.0)
+# Remove a pinned rule by its ID
 scarfile unpin 38fc51cdac8e
 
 # Check staged changes against mined scars and pinned rules (non-zero exit on warnings)
@@ -69,7 +69,7 @@ scarfile check --staged --strict
 
 ### What explain tells you
 
-On `main`, coming in 0.2.0: `scarfile explain` starts with a summary, lists the pinned rules that apply, and groups the scars by function, most fragile first. A class includes its methods. With `--diff`, it also shows what each commit changed there. This is `scarfile explain auth/session.py::refresh_session --diff --limit 1` in the [example repository](#example-warning):
+`scarfile explain` starts with a summary, lists the pinned rules that apply, and groups the scars by function, most fragile first. A class includes its methods. With `--diff`, it also shows what each commit changed there. This is `scarfile explain auth/session.py::refresh_session --diff --limit 1` in the [example repository](#example-warning):
 
 ```text
 auth/session.py::refresh_session: high risk
@@ -108,7 +108,7 @@ On a long history, `explain` shows the five most fragile places. Use `--all` for
 
 ### What gets skipped
 
-On `main`, coming in 0.2.0: `scan` leaves out history that says little about fragile code, and tells you how much it skipped:
+`scan` leaves out history that says little about fragile code, and tells you how much it skipped:
 
 - lock files, `go.mod`, changelogs, and vendored, minified and generated files
 - commits by dependency and formatting bots, such as dependabot, renovate and pre-commit-ci
@@ -127,7 +127,7 @@ For a single scan, use `scarfile scan --exclude "examples/"`. You can repeat the
 
 ### What comes first
 
-On `main`, coming in 0.2.0: every command and MCP tool shows the most important scar first. A scar ranks higher when it is
+Every command and MCP tool shows the most important scar first. A scar ranks higher when it is
 
 - serious: reverts, regressions and race conditions come before hotfixes and workarounds, and those before plain bugfixes
 - recent: after a year it counts half as much, after two years a quarter
@@ -169,7 +169,7 @@ Someone once dropped a lock from `refresh_session`, and the commit had to be rev
 
 ### When a change is safe
 
-On `main`, coming in 0.2.0: a scar you have looked at doesn't have to block the commit. Mark it as reviewed and say why:
+A scar you have looked at doesn't have to block the commit. Mark it as reviewed and say why:
 
 ```bash
 scarfile ack 0aaf232b auth/session.py::refresh_session --staged --reason "Only the error text changed"
@@ -216,7 +216,7 @@ Without `--strict`, warnings and a missing index exit with 0.
 
 ## Pull requests
 
-On `main`, coming in 0.2.0: `scarfile check --base origin/main` checks the commits of a branch instead of uncommitted changes. With `--format github`, the warnings show up on the changed lines of a pull request. Save this as `.github/workflows/scarfile.yml`:
+`scarfile check --base origin/main` checks the commits of a branch instead of uncommitted changes. With `--format github`, the warnings show up on the changed lines of a pull request. Save this as `.github/workflows/scarfile.yml`:
 
 ```yaml
 name: scarfile
@@ -275,11 +275,11 @@ For other CI systems and scripts, use `--format json`. In the [example repositor
 `scarfile mcp` runs a read-only stdio MCP server with these tools:
 
 - `check_symbol_invariants`: what broke in a file or symbol, and which pinned rules apply. For before an edit
-- `check_diff_risk`: the same for a change. Without a diff, it looks at everything that isn't committed yet (on `main`, coming in 0.2.0)
+- `check_diff_risk`: the same for a change. Without a diff, it looks at everything that isn't committed yet
 - `search_repo_scars`: full-text search in the history and the pinned rules
-- `top_fragile_symbols`: what broke most, in the repository or in one directory (on `main`, coming in 0.2.0)
+- `top_fragile_symbols`: what broke most, in the repository or in one directory
 
-On `main`, coming in 0.2.0: every answer starts with a short summary and has the most important entries first. It stays under 4,000 characters, and says how to get the rest. If the index is missing or old, it names the command to run.
+Every answer starts with a short summary and has the most important entries first. It stays under 4,000 characters, and says how to get the rest. If the index is missing or old, it names the command to run.
 
 Run `uvx scarfile scan` once in each repository first, so the server has an index to read.
 
@@ -289,7 +289,7 @@ Run `uvx scarfile scan` once in each repository first, so the server has an inde
 claude mcp add scarfile -- uvx scarfile mcp
 ```
 
-On `main`, coming in 0.2.0: Claude doesn't always think of asking. With this hook in `.claude/settings.json`, it sees the warning anyway:
+Claude doesn't always think of asking. With this hook in `.claude/settings.json`, it sees the warning anyway:
 
 ```json
 {
@@ -387,9 +387,9 @@ Tree-sitter AST symbol anchoring (functions, classes, methods, and nested defini
 
 - Python: `.py`
 - TypeScript / JavaScript: `.ts`, `.tsx`, `.js`, `.jsx` (plus `.mts`, `.cts`, `.mjs`, `.cjs`)
-- Go: `.go` (on `main`, coming in 0.2.0)
-- Rust: `.rs` (on `main`, coming in 0.2.0)
-- Java: `.java` (on `main`, coming in 0.2.0)
+- Go: `.go`
+- Rust: `.rs`
+- Java: `.java`
 
 Go and Rust methods are named after their type, so a method on `*Context` is `context.go::Context.Copy`, and one in `impl Walk` is `walk.rs::Walk.next`. A rule pinned to a type also covers its methods in the same file.
 
