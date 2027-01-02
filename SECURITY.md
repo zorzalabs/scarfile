@@ -6,9 +6,7 @@ Only the [latest version](https://pypi.org/project/scarfile/) gets security fixe
 
 ## Report a vulnerability
 
-Please don't describe it in a public issue. [Report it in private](https://github.com/zorzalabs/scarfile/security/advisories/new) instead. Say which version you use, and how to reproduce it, best with a small git repository.
-
-If GitHub doesn't show you that form, open an issue that only says you found a security problem, without any details. We'll find a private way to talk.
+Please don't describe it in a public issue. [Report it in private](https://github.com/zorzalabs/scarfile/security/advisories/new) instead. The link opens a form on GitHub, and only you and the maintainers can see what you send. You need a GitHub account for it. Say which version you use, and how to reproduce it, best with a small git repository.
 
 scarfile is a small project, so an answer can take some days. Once there is a fix, the changelog and a security advisory describe the problem, and name you if you like.
 
