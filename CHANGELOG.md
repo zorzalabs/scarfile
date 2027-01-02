@@ -2,9 +2,11 @@
 
 ## Unreleased
 
-### Fixed
+### New and fixed
 
 - The MCP server tells clients its version. Before, it was empty.
+- `SECURITY.md` says how to report a security problem in private, and there are forms for bugs, wrong warnings and ideas.
+- The example repository from `scripts/make_demo_repo.sh` has a Go package too, and its pinned rule always has the same ID.
 
 ## 0.2.0 - 2027-01-01
 
