@@ -2,6 +2,8 @@
 
 Thanks for helping out! Bug reports, fixes and new languages are all welcome.
 
+Found a security problem? Please don't open an issue with the details. [SECURITY.md](SECURITY.md) says how to report it in private.
+
 ## Claim an issue
 
 Issues labeled [good first issue](https://github.com/zorzalabs/scarfile/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) are a good place to start.

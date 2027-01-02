@@ -425,6 +425,8 @@ A file with syntax errors keeps the functions that are still clear, so `check` w
 
 Want to help? [CONTRIBUTING.md](https://github.com/zorzalabs/scarfile/blob/main/CONTRIBUTING.md) covers the setup, the tests and how to claim an issue.
 
+To report a security problem in private, see [SECURITY.md](https://github.com/zorzalabs/scarfile/blob/main/SECURITY.md).
+
 ## License
 
 [MIT](https://github.com/zorzalabs/scarfile/blob/main/LICENSE)
