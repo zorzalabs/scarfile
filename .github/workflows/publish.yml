@@ -3,6 +3,8 @@ name: Publish to PyPI
 on:
   release:
     types: [published]
+  # A run by hand tries everything except the upload to PyPI.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -31,4 +33,6 @@ jobs:
           name: dist
           path: dist/
       - uses: astral-sh/setup-uv@v10.4.2
-      - run: uv publish --trusted-publishing always
+      - run: ls -l dist
+      - if: github.event_name == 'release'
+        run: uv publish --trusted-publishing always
