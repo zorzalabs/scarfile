@@ -49,5 +49,5 @@ def test_the_session_story(demo: Path) -> None:
     assert _scars(demo, "auth/session.py")["refresh_session"] == ["race_condition", "revert"]
 
 
-def test_the_go_method_has_its_race(demo: Path) -> None:
-    assert _scars(demo, "limiter/limiter.go") == {"Limiter.Allow": ["race_condition"]}
+def test_the_go_method_broke_twice(demo: Path) -> None:
+    assert _scars(demo, "limiter/limiter.go") == {"Limiter.Allow": ["bugfix", "race_condition"]}

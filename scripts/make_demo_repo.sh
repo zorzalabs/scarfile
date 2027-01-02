@@ -258,4 +258,20 @@ git apply --index <<'EOF'
 EOF
 git commit -q -m "fix(limiter): fix data race in Limiter.Allow when two requests share a bucket"
 
+# 8. A second bugfix in the same method, so `scarfile top` has a place that broke twice
+git apply --index <<'EOF'
+--- a/limiter/limiter.go
++++ b/limiter/limiter.go
+@@ -36,7 +36,7 @@
+ 		b = &bucket{tokens: l.burst, last: now}
+ 		l.buckets[client] = b
+ 	}
+-	b.tokens += now.Sub(b.last).Seconds() * l.rate
++	b.tokens = min(l.burst, b.tokens+now.Sub(b.last).Seconds()*l.rate)
+ 	b.last = now
+ 	if b.tokens < 1 {
+ 		return false
+EOF
+git commit -q -m "fix(limiter): stop Limiter.Allow from saving up more tokens than burst"
+
 echo "Created demo repo at $DEMO_DIR"
