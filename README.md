@@ -402,7 +402,19 @@ Tree-sitter AST symbol anchoring (functions, classes, methods, and nested defini
 - Rust: `.rs`
 - Java: `.java`
 
-Go and Rust methods are named after their type, so a method on `*Context` is `context.go::Context.Copy`, and one in `impl Walk` is `walk.rs::Walk.next`. A rule pinned to a type also covers its methods in the same file.
+Go and Rust methods are named after their type, so a method on `*Context` is `context.go::Context.Copy`, and one in `impl Walk` is `walk.rs::Walk.next`. A rule pinned to a type also covers its methods in the same file. In the [example repository](#example-warning), `scarfile explain limiter/limiter.go::Limiter.Allow` shows a Go method that broke twice:
+
+```text
+limiter/limiter.go::Limiter.Allow: high risk
+Broke 2 times, last on 2027-01-02: 1 race condition, 1 bugfix.
+
+Limiter.Allow  1 race condition, 1 bugfix, last 2027-01-02
+  627162b6  2027-01-02  race condition  fix(limiter): fix data race in
+                                        Limiter.Allow when two requests share a
+                                        bucket
+  59aa00ab  2027-01-02  bugfix          fix(limiter): stop Limiter.Allow from
+                                        saving up more tokens than burst
+```
 
 If a file has several methods with the same name, the parameter types or the trait tell them apart, as in `Gson.java::Gson.toJson(Object,Type)` or `error.rs::Error.fmt(Display)`. `Gson.toJson` stands for all of them, in `explain` as well as in `pin`. In a shell, put names with parentheses in quotes.
 
