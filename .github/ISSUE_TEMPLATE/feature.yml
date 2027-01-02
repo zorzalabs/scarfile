@@ -1,0 +1,28 @@
+name: Feature or language
+description: Something scarfile should do, or a language it should understand.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Scarfile works fully offline, so ideas that need a network call or a cloud service don't fit.
+
+        For a language, [Add a language](https://github.com/zorzalabs/scarfile/blob/main/CONTRIBUTING.md#add-a-language) shows what it takes.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: For a language, name it and link a public project that uses it.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should scarfile do?
+      description: An example of the command and its output helps. For a language, link its Tree-sitter grammar on PyPI.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Do you want to work on it?
+      options:
+        - label: Yes, please assign it to me once we agree on it
