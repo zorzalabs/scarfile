@@ -62,13 +62,19 @@ jobs:
           uv build
           uv tool install dist/*.whl
           scarfile --version
-      - name: Find the scar in the demo repository
+      - name: Find the scars in the demo repository
         run: |
           scripts/make_demo_repo.sh demo
           cd demo
           scarfile scan
           scarfile explain auth/session.py::refresh_session
+          scarfile explain limiter/limiter.go::Limiter.Allow | grep "Broke 2 times"
           sed -i.bak 's/Unknown session/No session/' auth/session.py
+          code=0
+          scarfile check --strict || code=$?
+          test "$code" -eq 1
+          git checkout auth/session.py
+          sed -i.bak 's/b.tokens < 1/b.tokens <= 0/' limiter/limiter.go
           code=0
           scarfile check --strict || code=$?
           test "$code" -eq 1
