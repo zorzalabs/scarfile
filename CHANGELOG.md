@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The MCP server tells clients its version. Before, it was empty.
+
 ## 0.2.0 - 2027-01-01
 
 **Run `scarfile scan` once in each repository after upgrading.** It rebuilds the index. Until then, `check`, `explain` and the MCP server still use the old one, and say so. If you run scarfile with `uvx`, get the new version with `uvx scarfile@latest scan`, because `uvx scarfile` keeps using the one it downloaded before.
