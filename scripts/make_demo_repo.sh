@@ -186,4 +186,76 @@ EOF
 git add .scarfile/rules.json
 git commit -q -m "chore(scarfile): pin lock invariant for refresh_session"
 
+# 6. A rate limiter in Go. Allow is a method on a pointer type, and forgets the lock that Forget takes
+mkdir limiter
+cat <<'EOF' > limiter/limiter.go
+// Package limiter limits how often each client can call the API.
+package limiter
+
+import (
+	"sync"
+	"time"
+)
+
+type bucket struct {
+	tokens float64
+	last   time.Time
+}
+
+// Limiter gives each client a bucket of tokens that fills up again over time.
+type Limiter struct {
+	mu      sync.Mutex
+	rate    float64
+	burst   float64
+	buckets map[string]*bucket
+}
+
+// New returns a Limiter that adds rate tokens per second, up to burst.
+func New(rate, burst float64) *Limiter {
+	return &Limiter{rate: rate, burst: burst, buckets: map[string]*bucket{}}
+}
+
+// Allow takes a token from the client's bucket, or returns false if there is none left.
+func (l *Limiter) Allow(client string) bool {
+	now := time.Now()
+	b, ok := l.buckets[client]
+	if !ok {
+		b = &bucket{tokens: l.burst, last: now}
+		l.buckets[client] = b
+	}
+	b.tokens += now.Sub(b.last).Seconds() * l.rate
+	b.last = now
+	if b.tokens < 1 {
+		return false
+	}
+	b.tokens--
+	return true
+}
+
+// Forget drops the bucket of a client.
+func (l *Limiter) Forget(client string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.buckets, client)
+}
+EOF
+
+git add limiter/limiter.go
+git commit -q -m "feat(limiter): limit requests per client"
+
+# 7. Race-condition bugfix commit on Limiter.Allow
+git apply --index <<'EOF'
+--- a/limiter/limiter.go
++++ b/limiter/limiter.go
+@@ -28,5 +28,7 @@
+ // Allow takes a token from the client's bucket, or returns false if there is none left.
+ func (l *Limiter) Allow(client string) bool {
++	l.mu.Lock()
++	defer l.mu.Unlock()
+ 	now := time.Now()
+ 	b, ok := l.buckets[client]
+ 	if !ok {
+EOF
+git commit -q -m "fix(limiter): fix data race in Limiter.Allow when two requests share a bucket"
+
 echo "Created demo repo at $DEMO_DIR"
