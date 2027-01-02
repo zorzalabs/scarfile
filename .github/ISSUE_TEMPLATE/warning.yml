@@ -1,0 +1,47 @@
+name: Wrong or missing warning
+description: Scarfile warns about harmless code, or says nothing about code that broke before.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Scarfile reads commit messages to find out what broke. Examples from real projects make it better, and yours may become one of its tests. Please only share what can be public.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong?
+      options:
+        - It warns, but nothing broke there
+        - It doesn't warn, but something broke there
+        - The kind is wrong, such as a bugfix shown as a revert
+        - The warning is on the wrong function or file
+    validations:
+      required: true
+  - type: textarea
+    id: commit
+    attributes:
+      label: Commit
+      description: A link to the commit if it's public. If not, its message and the names of the files it changed.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What does scarfile say?
+      description: The output of `scarfile explain <commit>`, or of `scarfile explain <file>` if it finds nothing.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should it say?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `scarfile --version` prints.
+      placeholder: scarfile 0.2.0
+    validations:
+      required: true
