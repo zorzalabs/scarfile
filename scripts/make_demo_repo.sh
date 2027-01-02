@@ -168,17 +168,13 @@ git commit -q -m "perf(auth): check session map before acquiring lock in refresh
 # 4. Revert commit restoring full locking in refresh_session
 git revert --no-edit HEAD >/dev/null
 
-# 5. Add a git-tracked pinned rule for refresh_session
-if command -v scarfile >/dev/null 2>&1; then
-    scarfile pin "auth/session.py::refresh_session" \
-        "Hold _session_lock across lookup and token rotation; unlocked pre-check caused prod 401s" \
-        >/dev/null
-else
-    mkdir -p .scarfile
-    cat <<'EOF' > .scarfile/rules.json
+# 5. Add a git-tracked pinned rule for refresh_session. `scarfile pin` would give it a random ID,
+#    so the file is written by hand, with the ID from the README
+mkdir -p .scarfile
+cat <<'EOF' > .scarfile/rules.json
 [
   {
-    "id": "demo0001lock",
+    "id": "aa2b44bda41c",
     "symbol_id": "auth/session.py::refresh_session",
     "file_path": "auth/session.py",
     "rule": "Hold _session_lock across lookup and token rotation; unlocked pre-check caused prod 401s",
@@ -186,7 +182,6 @@ else
   }
 ]
 EOF
-fi
 
 git add .scarfile/rules.json
 git commit -q -m "chore(scarfile): pin lock invariant for refresh_session"
