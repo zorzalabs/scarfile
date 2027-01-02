@@ -14,8 +14,6 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from importlib.metadata import PackageNotFoundError
-from importlib.metadata import version as package_version
 from pathlib import Path
 from typing import Annotated
 
@@ -94,6 +92,7 @@ from scarfile.store import (
     symbol_matches,
 )
 from scarfile.targets import describe_unknown
+from scarfile.version import installed_version
 
 
 class _ScarfileGroup(TyperGroup):
@@ -162,11 +161,7 @@ class Severity(StrEnum):
 
 def _version_callback(value: bool) -> bool:
     if value:
-        try:
-            current_version = package_version("scarfile")
-        except PackageNotFoundError:
-            current_version = "unknown"
-        console.print(f"scarfile {current_version}")
+        console.print(f"scarfile {installed_version()}")
         raise typer.Exit()
     return value
 
