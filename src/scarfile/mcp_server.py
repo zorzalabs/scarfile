@@ -53,6 +53,7 @@ from scarfile.store import (
 )
 from scarfile.symbol_names import ancestor_symbol_ids
 from scarfile.targets import describe_unknown, path_in_repo
+from scarfile.version import installed_version
 
 logger = logging.getLogger("scarfile.mcp_server")
 
@@ -236,6 +237,7 @@ def _match_pinned_rules_for_query(
 
 mcp = MCPServer(
     name="scarfile",
+    version=installed_version(),
     instructions=(
         "Local read-only repository memory of historical bugfixes, reverts, race conditions, "
         "workarounds, and human-pinned invariant rules. Always call check_symbol_invariants "

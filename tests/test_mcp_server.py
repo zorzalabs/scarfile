@@ -8,6 +8,7 @@ import queue
 import subprocess
 import sys
 import threading
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
@@ -318,6 +319,24 @@ def test_mcp_graceful_handling_for_unscanned_repo_and_missing_scarfile_dir(
         assert rules_only_inv["auto_hint"] and "scarfile scan" in rules_only_inv["auto_hint"]
 
     asyncio.run(_run_checks())
+
+
+def test_mcp_stdio_tells_clients_the_installed_version() -> None:
+    cmd, args = _scarfile_cmd()
+
+    async def _ask_for_version() -> str:
+        params = StdioServerParameters(command=cmd, args=args)
+        async with (
+            stdio_client(params) as (read_stream, write_stream),
+            ClientSession(read_stream, write_stream) as session,
+        ):
+            return (await session.initialize()).server_info.version
+
+    told = asyncio.run(_ask_for_version())
+
+    assert told == version("scarfile")
+    printed = CliRunner().invoke(app, ["--version"])
+    assert printed.stdout.split() == ["scarfile", told]
 
 
 def test_mcp_cli_stdout_hygiene_emits_only_valid_jsonrpc_frames() -> None:
