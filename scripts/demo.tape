@@ -5,7 +5,7 @@ Output assets/demo.gif
 Set Shell "bash"
 Set FontSize 14
 Set Width 1100
-Set Height 700
+Set Height 860
 Set Padding 20
 Set TypingSpeed 35ms
 
